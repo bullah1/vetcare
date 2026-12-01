@@ -213,26 +213,31 @@ function StockCountPage() {
     return { done, all };
   }, [bizCats, byCat, values, counted]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const bizLabel = PROJECTS.find((x) => x.key === biz)?.label;
+  const here = progress(catId);
+  const pct = (d: number, t: number) => (t ? Math.round((d / t) * 100) : 0);
+  const COLS = "md:grid-cols-[2.5rem_minmax(0,1fr)_5rem_7.5rem_5rem]";
+
   return (
     <div className="min-w-0 space-y-3">
       {/* Controls */}
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="hidden items-center gap-2 text-xl font-semibold md:flex"><ClipboardList className="h-5 w-5" /> Stock Count</h1>
-        <label className="flex items-center gap-2 rounded-md border bg-card px-2.5 py-1.5 text-sm md:ml-4">
-          <input type="checkbox" className="h-4 w-4" checked={monthly} onChange={(e) => setMonthly(e.target.checked)} />
-          Monthly count for
-          <input type="month" aria-label="Count month" className="h-7 rounded border bg-background px-1.5 text-sm" value={month}
-            disabled={!monthly} onChange={(e) => e.target.value && setMonth(e.target.value)} />
-        </label>
-        <div className="inline-flex rounded-md border p-0.5" role="tablist" aria-label="Business">
+        <h1 className="mr-2 hidden items-center gap-2 text-xl font-semibold md:flex"><ClipboardList className="h-5 w-5" /> Stock Count</h1>
+        <div className="inline-flex rounded-lg border bg-card p-0.5" role="tablist" aria-label="Business">
           {PROJECTS.map((p) => (
             <button key={p.key} type="button" role="tab" aria-selected={biz === p.key} onClick={() => setBiz(p.key)}
-              className={`rounded px-2.5 py-1.5 text-xs ${biz === p.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+              className={`rounded-md px-3 py-1.5 text-sm ${biz === p.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
               {p.label}
             </button>
           ))}
         </div>
-        <Button asChild variant="outline" size="sm" className="ml-auto">
+        <label className="flex items-center gap-2 rounded-lg border bg-card px-2.5 py-1 text-sm">
+          <input type="checkbox" className="h-4 w-4" checked={monthly} onChange={(e) => setMonthly(e.target.checked)} />
+          <span className="whitespace-nowrap">Monthly count</span>
+          <input type="month" aria-label="Count month" className="h-8 rounded-md border bg-background px-1.5 text-sm disabled:opacity-50" value={month}
+            disabled={!monthly} onChange={(e) => e.target.value && setMonth(e.target.value)} />
+        </label>
+        <Button asChild variant="outline" size="sm" className="h-9 sm:ml-auto">
           <Link to="/adjustments/verification"><FileBarChart className="h-4 w-4" /> Verification Report</Link>
         </Button>
       </div>
@@ -242,22 +247,30 @@ function StockCountPage() {
         </p>
       )}
 
-      <div className="grid gap-3 md:grid-cols-[15rem_1fr]">
-        {/* Categories */}
-        <nav aria-label="Categories" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 md:mx-0 md:flex-col md:overflow-visible md:px-0">
+      <div className="grid items-start gap-3 md:grid-cols-[15rem_minmax(0,1fr)]">
+        {/* Categories: a sticky chip row on phones, a sticky list on PC */}
+        <nav aria-label="Categories"
+          className="sticky top-14 z-20 -mx-3 flex gap-1.5 overflow-x-auto border-b bg-background/95 px-3 py-2 backdrop-blur md:top-[4.5rem] md:mx-0 md:max-h-[calc(100vh-6rem)] md:flex-col md:overflow-y-auto md:rounded-xl md:border md:bg-card md:p-2">
           {bizCats.map((c) => {
             const pg = progress(c.id);
-            const full = pg.total > 0 && pg.done === pg.total;
+            const done = pg.total > 0 && pg.done === pg.total;
             const on = c.id === catId;
             return (
-              <button key={c.id} type="button" onClick={() => { setCatId(c.id); setQ(""); }}
-                className={`flex shrink-0 items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left text-sm md:w-full ${on ? "border-primary bg-primary/10 font-semibold" : "bg-card hover:bg-muted/50"}`}>
-                <span className="flex items-center gap-1.5 whitespace-nowrap">
-                  {full && <CheckCircle2 className="h-4 w-4 text-emerald-600" />}{c.name}
+              <button key={c.id} type="button" aria-current={on ? "true" : undefined}
+                onClick={() => { setCatId(c.id); setQ(""); window.scrollTo({ top: 0 }); }}
+                className={`shrink-0 rounded-lg border px-3 py-1.5 text-left text-sm md:w-full md:py-2 ${on ? "border-primary bg-primary/10" : "border-transparent bg-muted/50 hover:bg-muted md:bg-transparent"}`}>
+                <span className="flex items-center justify-between gap-3">
+                  <span className={`flex items-center gap-1.5 whitespace-nowrap ${on ? "font-semibold" : ""}`}>
+                    {done && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />}{c.name}
+                  </span>
+                  <span className={`whitespace-nowrap text-xs tabular-nums ${done ? "text-emerald-700" : "text-muted-foreground"}`}>
+                    {pg.done}/{pg.total}
+                  </span>
                 </span>
-                <span className={`whitespace-nowrap text-xs tabular-nums ${full ? "text-emerald-700" : "text-muted-foreground"}`}>
-                  {pg.done}/{pg.total}{pg.pending ? ` · ${pg.pending} unsaved` : ""}
+                <span className="mt-1 block h-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+                  <span className={`block h-full rounded-full ${done ? "bg-emerald-500" : "bg-primary"}`} style={{ width: `${pct(pg.done, pg.total)}%` }} />
                 </span>
+                {pg.pending > 0 && <span className="mt-0.5 hidden text-[11px] text-amber-700 md:block">{pg.pending} unsaved</span>}
               </button>
             );
           })}
@@ -265,95 +278,112 @@ function StockCountPage() {
 
         {/* Products of the category */}
         <section className="min-w-0 rounded-xl border bg-card">
-          <div className="flex flex-wrap items-center gap-2 border-b p-3">
-            <h2 className="font-semibold">{cat?.name ?? "—"} <span className="text-sm font-normal text-muted-foreground">· {catProducts.length} products</span></h2>
-            <div className="relative ml-auto w-full sm:w-64">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input className="h-9 pl-8" placeholder="Search in this category" value={q} onChange={(e) => setQ(e.target.value)} />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b p-3">
+            <div className="min-w-0">
+              <h2 className="text-lg font-semibold leading-tight">{cat?.name ?? "—"}</h2>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {here.done}/{here.total} counted{pendingHere.length ? ` · ${pendingHere.length} typed, not saved` : ""}{monthly ? ` · ${monthLabel(month)}` : ""}
+              </p>
+            </div>
+            <div className="relative w-full sm:ml-auto sm:w-64">
+              <Search className="absolute left-2.5 top-3 h-4 w-4 text-muted-foreground" />
+              <Input className="h-10 pl-8" placeholder="Search in this category" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
           </div>
+
+          {/* Column titles (PC/tablet) — stick under the app header */}
+          <div className={`sticky top-14 z-10 hidden items-center gap-x-3 border-b bg-muted px-3 py-2 text-xs font-medium text-muted-foreground md:grid ${COLS}`}>
+            <span className="text-right">SL</span><span>Product</span><span className="text-right">Now</span>
+            <span className="text-right">Counted</span><span className="text-right">Change</span>
+          </div>
+
           {productsQ.isLoading && <p className="p-6 text-center text-sm text-muted-foreground">Loading…</p>}
           {!productsQ.isLoading && list.length === 0 && <p className="p-6 text-center text-sm text-muted-foreground">No products.</p>}
-          {/* Aligned columns: SL | Product (edit/delete) | Now | Counted | Change — the box sits next to the name. */}
-          <div className="overflow-x-auto">
-            <div className="min-w-[36rem] sm:min-w-0">
-              <div className="sticky top-0 z-10 grid grid-cols-[2.25rem_minmax(10rem,20rem)_4.5rem_6.5rem_4rem] items-center gap-x-2 border-b bg-muted px-3 py-1.5 text-[11px] font-medium text-muted-foreground">
-                <span className="text-right">SL</span><span>Product</span><span className="text-right">Now</span>
-                <span className="text-right">Counted</span><span className="text-right">Change</span>
-              </div>
-              {list.map((p, i) => {
-                const current = Number(p.stock_quantity);
-                const v = typed(p);
-                const delta = v === null ? null : Math.round((v - current) * 1000) / 1000;
-                const saved = counted[p.id];
-                const renaming = renameId === p.id;
-                return (
-                  <div key={p.id}
-                    className={`grid grid-cols-[2.25rem_minmax(10rem,20rem)_4.5rem_6.5rem_4rem] items-center gap-x-2 px-3 py-1.5 focus-within:bg-primary/10 ${i % 2 ? "bg-muted/30" : ""}`}>
-                    <span className="text-right text-xs text-muted-foreground tabular-nums">{String(i + 1).padStart(2, "0")}</span>
-                    <div className="flex min-w-0 items-center gap-1">
-                      {renaming ? (
-                        <form className="flex min-w-0 flex-1 items-center gap-1" onSubmit={(e) => { e.preventDefault(); void rename(p); }}>
-                          <Input autoFocus className="h-8 min-w-0 flex-1 text-sm" value={renameText} onChange={(e) => setRenameText(e.target.value)}
-                            onKeyDown={(e) => { if (e.key === "Escape") setRenameId(null); }} aria-label="Product name" />
-                          <Button type="submit" size="icon" className="h-8 w-8 shrink-0" aria-label="Save name" disabled={renaming && busyRename}><Check className="h-4 w-4" /></Button>
-                          <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0" aria-label="Cancel" onClick={() => setRenameId(null)}><X className="h-4 w-4" /></Button>
-                        </form>
-                      ) : (
-                        <>
-                          <span className="min-w-0 flex-1 text-sm font-medium leading-tight [overflow-wrap:anywhere]">
-                            {p.name}
-                            {saved && v === null && <span className="ml-1.5 text-[11px] font-normal text-emerald-700">✓ {fmt(saved.counted)}</span>}
+
+          <div className="divide-y">
+            {list.map((p, i) => {
+              const current = Number(p.stock_quantity);
+              const v = typed(p);
+              const delta = v === null ? null : Math.round((v - current) * 1000) / 1000;
+              const saved = counted[p.id];
+              const renaming = renameId === p.id;
+              const changeEl = (
+                <span className={`text-right text-sm font-semibold tabular-nums ${delta === null ? "text-muted-foreground" : delta < 0 ? "text-destructive" : delta > 0 ? "text-amber-600" : "text-emerald-700"}`}>
+                  {delta === null ? (saved ? <span className="font-normal text-emerald-700">✓ saved</span> : "—") : delta === 0 ? "✓ OK" : `${delta > 0 ? "+" : ""}${fmt(delta)}`}
+                </span>
+              );
+              return (
+                <div key={p.id}
+                  className={`grid grid-cols-[1.75rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 px-3 py-2 focus-within:bg-primary/10 md:gap-x-3 ${COLS} ${v !== null ? "bg-amber-50/60 dark:bg-amber-500/5" : saved ? "bg-emerald-50/50 dark:bg-emerald-500/5" : ""}`}>
+                  <span className="self-start pt-1 text-right text-xs text-muted-foreground tabular-nums md:self-center md:pt-0">{String(i + 1).padStart(2, "0")}</span>
+                  <div className="flex min-w-0 items-center gap-1">
+                    {renaming ? (
+                      <form className="flex min-w-0 flex-1 items-center gap-1" onSubmit={(e) => { e.preventDefault(); void rename(p); }}>
+                        <Input autoFocus className="h-9 min-w-0 flex-1 text-sm" value={renameText} onChange={(e) => setRenameText(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === "Escape") setRenameId(null); }} aria-label="Product name" />
+                        <Button type="submit" size="icon" className="h-9 w-9 shrink-0" aria-label="Save name" disabled={busyRename}><Check className="h-4 w-4" /></Button>
+                        <Button type="button" size="icon" variant="ghost" className="h-9 w-9 shrink-0" aria-label="Cancel" onClick={() => setRenameId(null)}><X className="h-4 w-4" /></Button>
+                      </form>
+                    ) : (
+                      <>
+                        <span className="min-w-0 flex-1 text-sm font-medium leading-snug [overflow-wrap:anywhere]">{p.name}</span>
+                        {isAdmin && (
+                          <span className="flex shrink-0 items-center">
+                            <button type="button" title="Edit" aria-label={`Edit ${p.name}`} onClick={() => { setRenameId(p.id); setRenameText(p.name); }}
+                              className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="h-4 w-4" /></button>
+                            <button type="button" title="Delete" aria-label={`Delete ${p.name}`} onClick={() => setDeleting(p)}
+                              className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
                           </span>
-                          {isAdmin && (
-                            <span className="flex shrink-0 items-center">
-                              <button type="button" title="Edit" aria-label={`Edit ${p.name}`} onClick={() => { setRenameId(p.id); setRenameText(p.name); }}
-                                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="h-3.5 w-3.5" /></button>
-                              <button type="button" title="Delete" aria-label={`Delete ${p.name}`} onClick={() => setDeleting(p)}
-                                className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
-                            </span>
-                          )}
-                        </>
-                      )}
-                    </div>
-                    <span className="text-right text-sm tabular-nums text-muted-foreground">{fmt(current)}</span>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  {/* Phone: second line = Now · box · Change. PC: three columns. */}
+                  <div className="col-start-2 grid grid-cols-[auto_minmax(0,7rem)_minmax(3.5rem,auto)] items-center justify-between gap-2 md:contents">
+                    <span className="text-sm tabular-nums text-muted-foreground md:text-right">
+                      <span className="md:hidden">Now </span><b className="font-semibold text-foreground md:font-normal md:text-muted-foreground">{fmt(current)}</b>
+                    </span>
                     <Input
                       ref={(el) => { inputs.current[i] = el; }}
                       type="number" min="0" step="any" inputMode="decimal" enterKeyHint="next"
                       aria-label={`Counted ${p.name}`}
-                      className="h-9 w-full text-right text-base tabular-nums"
-                      placeholder={saved ? fmt(saved.counted) : fmt(current)}
+                      className={`h-11 w-full text-right text-base font-semibold tabular-nums placeholder:font-normal placeholder:text-muted-foreground/50 md:h-10 ${v !== null ? "border-primary" : ""}`}
+                      placeholder={saved ? fmt(saved.counted) : "Count"}
                       value={values[p.id] ?? ""}
                       onChange={(e) => setValues((s) => ({ ...s, [p.id]: e.target.value }))}
-                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); inputs.current[i + 1]?.focus(); inputs.current[i + 1]?.select(); } }}
+                      onFocus={(e) => e.target.select()}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); inputs.current[i + 1]?.focus(); } }}
                     />
-                    <span className={`text-right text-sm font-semibold tabular-nums ${delta === null ? "" : delta < 0 ? "text-destructive" : delta > 0 ? "text-amber-600" : "text-emerald-700"}`}>
-                      {delta === null ? "" : delta === 0 ? "✓" : `${delta > 0 ? "+" : ""}${fmt(delta)}`}
-                    </span>
-                    {renaming && isAdmin && (
-                      <div className="col-span-5 flex flex-wrap items-center gap-2 pb-1 pl-[2.75rem] pt-1.5">
-                        <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => void openFull(p.id)}>More… (price, category)</Button>
-                        <Button type="button" size="sm" variant="outline" className="h-8 border-destructive/40 text-destructive hover:bg-destructive/10"
-                          onClick={() => setDeleting(p)}><Trash2 className="h-3.5 w-3.5" /> Delete product</Button>
-                      </div>
-                    )}
+                    {changeEl}
                   </div>
-                );
-              })}
-            </div>
+
+                  {renaming && isAdmin && (
+                    <div className="col-span-full flex flex-wrap items-center gap-2 pb-1 pl-9 md:pl-[3.25rem]">
+                      <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => void openFull(p.id)}>More… (price, category)</Button>
+                      <Button type="button" size="sm" variant="outline" className="h-8 border-destructive/40 text-destructive hover:bg-destructive/10"
+                        onClick={() => setDeleting(p)}><Trash2 className="h-3.5 w-3.5" /> Delete product</Button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </section>
       </div>
 
-      {/* Save bar */}
-      <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 -mx-1 rounded-xl border bg-background/95 px-3 py-2.5 shadow-lg backdrop-blur md:bottom-3">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3">
-          <p className="text-xs text-muted-foreground">
-            {monthly ? `${monthLabel(month)} · ` : ""}{totals.done}/{totals.all} counted in {PROJECTS.find((x) => x.key === biz)?.label}
-            {pendingHere.length > 0 && <> · <b className="text-foreground">{cat?.name}: {pendingHere.length} typed, {changesHere.length} change{changesHere.length === 1 ? "" : "s"}</b></>}
-          </p>
-          <Button className="ml-auto" onClick={save} disabled={!pendingHere.length || saving}>
-            {saving ? "Saving…" : `Save ${cat?.name ?? ""}`}
+      {/* Save bar — sits above the phone's bottom menu */}
+      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 rounded-xl border bg-background/95 p-2.5 shadow-lg backdrop-blur md:bottom-3">
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1 text-xs leading-tight text-muted-foreground">
+            <p className="truncate">
+              <b className="text-sm text-foreground">{pendingHere.length}</b> typed in {cat?.name ?? "—"}
+              {pendingHere.length > 0 && <> · <span className={changesHere.length ? "font-semibold text-amber-700" : ""}>{changesHere.length} change{changesHere.length === 1 ? "" : "s"}</span></>}
+            </p>
+            <p className="truncate tabular-nums">{bizLabel}: {totals.done}/{totals.all} counted ({pct(totals.done, totals.all)}%)</p>
+          </div>
+          <Button size="lg" className="h-11 shrink-0 px-6 text-base" onClick={save} disabled={!pendingHere.length || saving}>
+            <Check className="h-5 w-5" />{saving ? "Saving…" : "Save"}
           </Button>
         </div>
       </div>
