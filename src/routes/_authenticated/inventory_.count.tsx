@@ -49,7 +49,9 @@ function StockCountPage() {
   const isAdmin = hasRole("admin");
   const { cats } = useProductCategories();
   const [month, setMonth] = useState(defaultCountMonth());
-  const [monthly, setMonthly] = useState(true);
+  // Every save here is part of the month's count (no "plain" counts any more).
+  const monthly = true;
+  const [recount, setRecount] = useState(0); // products already counted this month, asking before saving again
   const [biz, setBiz] = useState<Project>("pcv");
   const [catId, setCatId] = useState<string>(ALL);
   const [q, setQ] = useState("");
@@ -149,6 +151,11 @@ function StockCountPage() {
   const pendingHere = catProducts.filter((p) => typed(p) !== null);
   const changesHere = pendingHere.filter((p) => typed(p) !== Number(p.stock_quantity));
   const cat = navItems.find((c) => c.id === catId);
+
+  function requestSave() {
+    const again = pendingHere.filter((p) => counted[p.id]).length;
+    if (again) setRecount(again); else void save();
+  }
 
   async function save() {
     if (!pendingHere.length) return;
@@ -263,10 +270,9 @@ function StockCountPage() {
           ))}
         </div>
         <label className="flex items-center gap-2 rounded-lg border bg-card px-2.5 py-1 text-sm">
-          <input type="checkbox" className="h-4 w-4" checked={monthly} onChange={(e) => setMonthly(e.target.checked)} />
-          <span className="whitespace-nowrap">Monthly count</span>
-          <input type="month" aria-label="Count month" className="h-8 rounded-md border bg-background px-1.5 text-sm disabled:opacity-50" value={month}
-            disabled={!monthly} onChange={(e) => e.target.value && setMonth(e.target.value)} />
+          <span className="whitespace-nowrap">Count for</span>
+          <input type="month" aria-label="Count month" className="h-8 rounded-md border bg-background px-1.5 text-sm" value={month}
+            onChange={(e) => e.target.value && setMonth(e.target.value)} />
         </label>
         <Button asChild variant="outline" size="sm" className="h-9 sm:ml-auto">
           <Link to="/adjustments/verification"><FileBarChart className="h-4 w-4" /> Verification Report</Link>
@@ -453,12 +459,28 @@ function StockCountPage() {
             </p>
             <p className="truncate tabular-nums">{bizLabel}: {totals.done}/{totals.all} counted ({pct(totals.done, totals.all)}%)</p>
           </div>
-          <Button size="lg" className="h-11 shrink-0 px-6 text-base" onClick={save} disabled={!pendingHere.length || saving}>
+          <Button size="lg" className="h-11 shrink-0 px-6 text-base" onClick={requestSave} disabled={!pendingHere.length || saving}>
             <Check className="h-5 w-5" />{saving ? "Saving…" : "Save"}
           </Button>
         </div>
         )}
       </div>
+
+      <AlertDialog open={recount > 0} onOpenChange={(v) => { if (!v) setRecount(0); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Count these again?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {recount} product{recount === 1 ? " was" : "s were"} already counted for {monthLabel(month)}. Saving again replaces that count
+              with the new numbers. The report keeps the stock from before the first count, so the month's short / excess stays correct.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setRecount(0); void save(); }}>Save again</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={!!deleting} onOpenChange={(v) => { if (!v && !busyDelete) setDeleting(null); }}>
         <AlertDialogContent>

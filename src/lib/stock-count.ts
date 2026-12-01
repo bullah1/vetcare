@@ -113,18 +113,36 @@ export async function buildVerification(month: string): Promise<{ rows: VerifyRo
   for (const x of sret) if (x.sale_returns?.restock !== false) push(x.product_id, { t: x.sale_returns.created_at, kind: "sret", q: n(x.quantity) });
   for (const x of pret) if (x.purchase_returns?.restock !== false) push(x.product_id, { t: x.purchase_returns.created_at, kind: "pret", q: -n(x.quantity) });
 
-  // The month's count: adjustments tagged for this month, plus matched products from the saved session.
+  // The month's count. A product counted more than once (or first by a plain "Physical count" made
+  // after the month ended, then by the monthly count) is one count: System = stock before the first
+  // count, Change = the sum of every count's correction, Counted = System + Change.
   const note = COUNT_NOTE(month);
-  const countOf = new Map<string, { system: number; counted: number; at: string; adjId?: string }>();
-  for (const [pid, e] of Object.entries(session.items)) countOf.set(pid, { system: n(e.system), counted: n(e.counted), at: e.at });
+  const isMonthly = (a: any) => String(a.notes ?? "").startsWith(note);
+  const lastMonthly = new Map<string, string>();
+  const later = (pid: string, t: string) => { const c = lastMonthly.get(pid); if (!c || t > c) lastMonthly.set(pid, t); };
+  for (const [pid, e] of Object.entries(session.items)) later(pid, e.at);
+  for (const a of adjs) if (isMonthly(a)) later(a.product_id, a.created_at);
+
+  const countAdjs = new Map<string, any[]>();
   for (const a of adjs) {
-    if (String(a.notes ?? "").startsWith(note)) {
-      countOf.set(a.product_id, { system: n(a.before_qty), counted: n(a.after_qty), at: a.created_at, adjId: a.id });
-    }
+    const lm = lastMonthly.get(a.product_id);
+    if (!lm) continue;
+    const plainCount = /physical count/i.test(String(a.notes ?? "")) && a.created_at >= to && a.created_at <= lm;
+    if (isMonthly(a) || plainCount) (countAdjs.get(a.product_id) ?? countAdjs.set(a.product_id, []).get(a.product_id)!).push(a);
+  }
+
+  type Count = { system: number; counted: number; at: string; first: string; ids: Set<string> };
+  const countOf = new Map<string, Count>();
+  for (const [pid, lm] of lastMonthly) {
+    const list = (countAdjs.get(pid) ?? []).sort((x, y) => (x.created_at < y.created_at ? -1 : 1));
+    const s = session.items[pid];
+    let first = list[0]?.created_at as string | undefined, system = list.length ? n(list[0].before_qty) : 0;
+    if (s && (!first || s.at < first)) { first = s.at; system = n(s.system); }
+    const change = list.length ? list.reduce((t, a) => t + n(a.quantity_change), 0) : n(s?.counted) - n(s?.system);
+    countOf.set(pid, { system, counted: system + change, at: lm, first: first ?? lm, ids: new Set(list.map((a) => a.id)) });
   }
   for (const a of adjs) {
-    const c = countOf.get(a.product_id);
-    if (c?.adjId === a.id) continue; // the count itself is not a movement
+    if (countOf.get(a.product_id)?.ids.has(a.id)) continue; // a count is not a movement
     push(a.product_id, { t: a.created_at, kind: "adj", q: n(a.quantity_change) });
   }
 
@@ -137,10 +155,10 @@ export async function buildVerification(month: string): Promise<{ rows: VerifyRo
     const cat = p.category_id ? catById.get(p.category_id) : undefined;
     if (cat?.name === "Service") continue; // services are not stock
 
-    const end = c ? c.at : (to < now ? to : now);
+    const end = c ? c.first : (to < now ? to : now);
     const mv = moves.get(p.id) ?? [];
     const after = mv.filter((m) => m.t >= end).reduce((s, m) => s + m.q, 0);
-    // Stock at the end of the window: the count's own "before" figure, or today's stock walked back.
+    // Stock at the end of the window: the stock before the (first) count, or today's stock walked back.
     const system = c ? c.system : n(p.stock_quantity) - after;
     const inWin = mv.filter((m) => m.t >= from && m.t < end);
     const sum = (k: Mv["kind"]) => inWin.filter((m) => m.kind === k).reduce((s, m) => s + m.q, 0);
