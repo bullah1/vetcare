@@ -806,8 +806,8 @@ function StockSheetDialog({ open, onOpenChange, products, projectFilter, catName
 }
 
 /** Move the selected products to another category of the same business. */
-function RecategorizeDialog({ open, onOpenChange, products, onDone }: {
-  open: boolean; onOpenChange: (v: boolean) => void; products: Product[]; onDone: () => void;
+export function RecategorizeDialog({ open, onOpenChange, products, onDone }: {
+  open: boolean; onOpenChange: (v: boolean) => void; products: Pick<Product, "id" | "project">[]; onDone: () => void;
 }) {
   const { cats } = useProductCategories();
   const [catId, setCatId] = useState("");

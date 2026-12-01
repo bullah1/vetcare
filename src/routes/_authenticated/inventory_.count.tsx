@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCircle2, ClipboardList, FileBarChart, Pencil, Search, Trash2, X } from "lucide-react";
+import { Check, CheckCircle2, ClipboardList, FileBarChart, Pencil, Search, Tags, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
@@ -19,7 +19,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ProductDialog, type Product as FullProduct } from "./inventory";
+import { ProductDialog, RecategorizeDialog, type Product as FullProduct } from "./inventory";
 
 export const Route = createFileRoute("/_authenticated/inventory_/count")({
   head: () => ({ meta: [{ title: "Stock Count — Pet Care Vet ERP" }] }),
@@ -62,9 +62,14 @@ function StockCountPage() {
   const [deleting, setDeleting] = useState<P | null>(null);
   const [busyDelete, setBusyDelete] = useState(false);
   const [full, setFull] = useState<FullProduct | null>(null);
+  // Bulk category change (admin): tick products, then move them together.
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [recatOpen, setRecatOpen] = useState(false);
+  const togglePick = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
 
   useEffect(() => { setValues(readDraft(month)); }, [month]);
+  useEffect(() => { setPicked(new Set()); }, [biz]);
   useEffect(() => { writeDraft(month, values); }, [month, values]);
 
   const productsQ = useQuery({
@@ -357,6 +362,10 @@ function StockCountPage() {
                       </form>
                     ) : (
                       <>
+                        {isAdmin && (
+                          <input type="checkbox" aria-label={`Select ${p.name}`} title="Select to change category"
+                            className="h-4 w-4 shrink-0 accent-primary" checked={picked.has(p.id)} onChange={() => togglePick(p.id)} />
+                        )}
                         <span className="min-w-0 flex-1 text-sm font-medium leading-snug [overflow-wrap:anywhere]">{p.name}</span>
                         {isAdmin && (
                           <span className="flex shrink-0 items-center">
@@ -406,6 +415,15 @@ function StockCountPage() {
 
       {/* Save bar — sits above the phone's bottom menu */}
       <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 rounded-xl border bg-background/95 p-2.5 shadow-lg backdrop-blur md:bottom-3">
+        {picked.size > 0 ? (
+          <div className="flex items-center gap-2">
+            <p className="min-w-0 flex-1 text-sm"><b>{picked.size}</b> selected</p>
+            <Button variant="ghost" className="h-11" onClick={() => setPicked(new Set())}>Cancel</Button>
+            <Button size="lg" className="h-11 shrink-0 px-5 text-base" onClick={() => setRecatOpen(true)}>
+              <Tags className="h-5 w-5" /> Change category
+            </Button>
+          </div>
+        ) : (
         <div className="flex items-center gap-3">
           <div className="min-w-0 flex-1 text-xs leading-tight text-muted-foreground">
             <p className="truncate">
@@ -418,6 +436,7 @@ function StockCountPage() {
             <Check className="h-5 w-5" />{saving ? "Saving…" : "Save"}
           </Button>
         </div>
+        )}
       </div>
 
       <AlertDialog open={!!deleting} onOpenChange={(v) => { if (!v && !busyDelete) setDeleting(null); }}>
@@ -438,6 +457,10 @@ function StockCountPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <RecategorizeDialog open={recatOpen} onOpenChange={setRecatOpen}
+        products={(productsQ.data ?? []).filter((p) => picked.has(p.id))}
+        onDone={() => { setRecatOpen(false); setPicked(new Set()); void refreshProducts(); }} />
 
       <Dialog open={!!full} onOpenChange={(v) => { if (!v) setFull(null); }}>
         {full && (
