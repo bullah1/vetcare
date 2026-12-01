@@ -109,7 +109,7 @@ function ProductThumb({ path, name }: { path: string | null; name: string }) {
 }
 
 
-type Product = {
+export type Product = {
   id: string; name: string; sku: string | null; barcode: string | null;
   category: string; unit: string | null; purchase_price: number; selling_price: number;
   tax_percent: number; stock_quantity: number; low_stock_threshold: number;
@@ -964,7 +964,7 @@ function QuickAdjustDialog({ product, onOpenChange }: { product: Product | null;
   );
 }
 
-function ProductDialog({ product, defaultProject = "pcv", hasNoStock = false, hasLoose = false, onDone }: { product: Product | null; defaultProject?: Project; hasNoStock?: boolean; hasLoose?: boolean; onDone: () => void }) {
+export function ProductDialog({ product, defaultProject = "pcv", hasNoStock = false, hasLoose = false, onDone }: { product: Product | null; defaultProject?: Project; hasNoStock?: boolean; hasLoose?: boolean; onDone: () => void }) {
   const [noStock, setNoStock] = useState<boolean>(!!product?.no_stock);
   const [looseSale, setLooseSale] = useState<boolean>(!!product?.loose_sale);
   // Mini pack cost helper: what the bulk goods cost ÷ how many packs.

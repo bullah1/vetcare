@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, ClipboardList, FileBarChart, Search } from "lucide-react";
+import { Check, CheckCircle2, ClipboardList, FileBarChart, Pencil, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
@@ -14,6 +14,12 @@ import {
 } from "@/lib/stock-count";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Dialog } from "@/components/ui/dialog";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { ProductDialog, type Product as FullProduct } from "./inventory";
 
 export const Route = createFileRoute("/_authenticated/inventory_/count")({
   head: () => ({ meta: [{ title: "Stock Count — Pet Care Vet ERP" }] }),
@@ -47,6 +53,13 @@ function StockCountPage() {
   const [q, setQ] = useState("");
   const [values, setValues] = useState<Record<string, string>>(() => readDraft(defaultCountMonth()));
   const [saving, setSaving] = useState(false);
+  // Row tools (admin): rename in place, full edit, delete with a confirm.
+  const [renameId, setRenameId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
+  const [busyRename, setBusyRename] = useState(false);
+  const [deleting, setDeleting] = useState<P | null>(null);
+  const [busyDelete, setBusyDelete] = useState(false);
+  const [full, setFull] = useState<FullProduct | null>(null);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
 
   useEffect(() => { setValues(readDraft(month)); }, [month]);
@@ -142,6 +155,58 @@ function StockCountPage() {
     if (failed.length) toast.error(failed.slice(0, 3).join(" • "));
   }
 
+  const refreshProducts = () => Promise.all([
+    qc.invalidateQueries({ queryKey: ["stock-count-products"] }),
+    qc.invalidateQueries({ queryKey: ["products"] }),
+    qc.invalidateQueries({ queryKey: ["pos-products"] }),
+  ]);
+
+  async function rename(p: P) {
+    const name = renameText.replace(/\s+/g, " ").trim();
+    if (!name) { toast.error("Name cannot be empty"); return; }
+    if (name === p.name.trim()) { setRenameId(null); return; }
+    setBusyRename(true);
+    const { error } = await supabase.from("products").update({ name } as never).eq("id", p.id);
+    setBusyRename(false);
+    if (error) { toast.error(error.message); return; }
+    toast.success("Name updated");
+    setRenameId(null);
+    await refreshProducts();
+  }
+
+  async function openFull(id: string) {
+    const { data, error } = await supabase.from("products").select("*").eq("id", id).maybeSingle();
+    if (error || !data) { toast.error(error?.message ?? "Product not found"); return; }
+    setFull(data as unknown as FullProduct);
+  }
+
+  // Same rule as Inventory: delete, or mark Inactive when it has sales/purchase history.
+  async function confirmDelete() {
+    if (!deleting) return;
+    const p = deleting;
+    setBusyDelete(true);
+    try {
+      const { error } = await supabase.from("products").delete().eq("id", p.id);
+      if (error) {
+        if ((error as { code?: string }).code === "23503" || /foreign key/i.test(error.message)) {
+          const { error: upErr } = await supabase.from("products").update({ is_active: false } as never).eq("id", p.id);
+          if (upErr) throw upErr;
+          toast.info(`"${p.name}" has sales/purchase history — marked Inactive instead`);
+        } else throw error;
+      } else {
+        toast.success(`"${p.name}" deleted`);
+      }
+      setValues((v) => { const n = { ...v }; delete n[p.id]; return n; });
+      setDeleting(null);
+      setRenameId(null);
+      await refreshProducts();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Delete failed");
+    } finally {
+      setBusyDelete(false);
+    }
+  }
+
   const totals = useMemo(() => {
     let done = 0, all = 0;
     for (const c of bizCats) { const p = progress(c.id); done += p.done; all += p.total; }
@@ -209,39 +274,74 @@ function StockCountPage() {
           </div>
           {productsQ.isLoading && <p className="p-6 text-center text-sm text-muted-foreground">Loading…</p>}
           {!productsQ.isLoading && list.length === 0 && <p className="p-6 text-center text-sm text-muted-foreground">No products.</p>}
-          <ul className="divide-y">
-            {list.map((p, i) => {
-              const current = Number(p.stock_quantity);
-              const v = typed(p);
-              const delta = v === null ? null : Math.round((v - current) * 1000) / 1000;
-              const saved = counted[p.id];
-              return (
-                <li key={p.id} className="flex items-center gap-3 px-3 py-2">
-                  <span className="w-7 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{String(i + 1).padStart(2, "0")}</span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{p.name}</p>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      Now {fmt(current)} {p.unit ?? ""}
-                      {saved && v === null && <span className="ml-1.5 text-emerald-700">✓ counted {fmt(saved.counted)}</span>}
-                    </p>
+          {/* Aligned columns: SL | Product (edit/delete) | Now | Counted | Change — the box sits next to the name. */}
+          <div className="overflow-x-auto">
+            <div className="min-w-[36rem] sm:min-w-0">
+              <div className="sticky top-0 z-10 grid grid-cols-[2.25rem_minmax(10rem,20rem)_4.5rem_6.5rem_4rem] items-center gap-x-2 border-b bg-muted px-3 py-1.5 text-[11px] font-medium text-muted-foreground">
+                <span className="text-right">SL</span><span>Product</span><span className="text-right">Now</span>
+                <span className="text-right">Counted</span><span className="text-right">Change</span>
+              </div>
+              {list.map((p, i) => {
+                const current = Number(p.stock_quantity);
+                const v = typed(p);
+                const delta = v === null ? null : Math.round((v - current) * 1000) / 1000;
+                const saved = counted[p.id];
+                const renaming = renameId === p.id;
+                return (
+                  <div key={p.id}
+                    className={`grid grid-cols-[2.25rem_minmax(10rem,20rem)_4.5rem_6.5rem_4rem] items-center gap-x-2 px-3 py-1.5 focus-within:bg-primary/10 ${i % 2 ? "bg-muted/30" : ""}`}>
+                    <span className="text-right text-xs text-muted-foreground tabular-nums">{String(i + 1).padStart(2, "0")}</span>
+                    <div className="flex min-w-0 items-center gap-1">
+                      {renaming ? (
+                        <form className="flex min-w-0 flex-1 items-center gap-1" onSubmit={(e) => { e.preventDefault(); void rename(p); }}>
+                          <Input autoFocus className="h-8 min-w-0 flex-1 text-sm" value={renameText} onChange={(e) => setRenameText(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === "Escape") setRenameId(null); }} aria-label="Product name" />
+                          <Button type="submit" size="icon" className="h-8 w-8 shrink-0" aria-label="Save name" disabled={renaming && busyRename}><Check className="h-4 w-4" /></Button>
+                          <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0" aria-label="Cancel" onClick={() => setRenameId(null)}><X className="h-4 w-4" /></Button>
+                        </form>
+                      ) : (
+                        <>
+                          <span className="min-w-0 flex-1 text-sm font-medium leading-tight [overflow-wrap:anywhere]">
+                            {p.name}
+                            {saved && v === null && <span className="ml-1.5 text-[11px] font-normal text-emerald-700">✓ {fmt(saved.counted)}</span>}
+                          </span>
+                          {isAdmin && (
+                            <span className="flex shrink-0 items-center">
+                              <button type="button" title="Edit" aria-label={`Edit ${p.name}`} onClick={() => { setRenameId(p.id); setRenameText(p.name); }}
+                                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="h-3.5 w-3.5" /></button>
+                              <button type="button" title="Delete" aria-label={`Delete ${p.name}`} onClick={() => setDeleting(p)}
+                                className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </div>
+                    <span className="text-right text-sm tabular-nums text-muted-foreground">{fmt(current)}</span>
+                    <Input
+                      ref={(el) => { inputs.current[i] = el; }}
+                      type="number" min="0" step="any" inputMode="decimal" enterKeyHint="next"
+                      aria-label={`Counted ${p.name}`}
+                      className="h-9 w-full text-right text-base tabular-nums"
+                      placeholder={saved ? fmt(saved.counted) : fmt(current)}
+                      value={values[p.id] ?? ""}
+                      onChange={(e) => setValues((s) => ({ ...s, [p.id]: e.target.value }))}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); inputs.current[i + 1]?.focus(); inputs.current[i + 1]?.select(); } }}
+                    />
+                    <span className={`text-right text-sm font-semibold tabular-nums ${delta === null ? "" : delta < 0 ? "text-destructive" : delta > 0 ? "text-amber-600" : "text-emerald-700"}`}>
+                      {delta === null ? "" : delta === 0 ? "✓" : `${delta > 0 ? "+" : ""}${fmt(delta)}`}
+                    </span>
+                    {renaming && isAdmin && (
+                      <div className="col-span-5 flex flex-wrap items-center gap-2 pb-1 pl-[2.75rem] pt-1.5">
+                        <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => void openFull(p.id)}>More… (price, category)</Button>
+                        <Button type="button" size="sm" variant="outline" className="h-8 border-destructive/40 text-destructive hover:bg-destructive/10"
+                          onClick={() => setDeleting(p)}><Trash2 className="h-3.5 w-3.5" /> Delete product</Button>
+                      </div>
+                    )}
                   </div>
-                  <span className={`w-14 shrink-0 text-right text-sm font-semibold tabular-nums ${delta === null ? "" : delta < 0 ? "text-destructive" : delta > 0 ? "text-amber-600" : "text-emerald-700"}`}>
-                    {delta === null ? "" : delta === 0 ? "✓" : `${delta > 0 ? "+" : ""}${fmt(delta)}`}
-                  </span>
-                  <Input
-                    ref={(el) => { inputs.current[i] = el; }}
-                    type="number" min="0" step="any" inputMode="decimal" enterKeyHint="next"
-                    aria-label={`Counted ${p.name}`}
-                    className="h-10 w-24 shrink-0 text-right text-base tabular-nums"
-                    placeholder={saved ? fmt(saved.counted) : fmt(current)}
-                    value={values[p.id] ?? ""}
-                    onChange={(e) => setValues((s) => ({ ...s, [p.id]: e.target.value }))}
-                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); inputs.current[i + 1]?.focus(); inputs.current[i + 1]?.select(); } }}
-                  />
-                </li>
-              );
-            })}
-          </ul>
+                );
+              })}
+            </div>
+          </div>
         </section>
       </div>
 
@@ -257,6 +357,33 @@ function StockCountPage() {
           </Button>
         </div>
       </div>
+
+      <AlertDialog open={!!deleting} onOpenChange={(v) => { if (!v && !busyDelete) setDeleting(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this product?</AlertDialogTitle>
+            <AlertDialogDescription>
+              <b className="text-foreground">{deleting?.name}</b> will be deleted. If it has sales or purchase history it is not deleted —
+              it is marked Inactive and leaves POS, the stock sheet and this list, while old records stay correct.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busyDelete}>Cancel</AlertDialogCancel>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" disabled={busyDelete}
+              onClick={(e) => { e.preventDefault(); void confirmDelete(); }}>
+              {busyDelete ? "Deleting…" : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <Dialog open={!!full} onOpenChange={(v) => { if (!v) setFull(null); }}>
+        {full && (
+          <ProductDialog key={full.id} product={full} defaultProject={asProject(full.project)}
+            hasNoStock={"no_stock" in full} hasLoose={"loose_sale" in full}
+            onDone={() => { setFull(null); setRenameId(null); void refreshProducts(); }} />
+        )}
+      </Dialog>
     </div>
   );
 }
