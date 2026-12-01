@@ -81,14 +81,19 @@ function StockVerificationPage() {
 
   async function excel() {
     try {
-      const { downloadVerificationXlsx } = await import("@/lib/stock-verification-export");
+      const { downloadVerificationXlsx, downloadNotCountedXlsx } = await import("@/lib/stock-verification-export");
+      if (show === "not_counted") { await downloadNotCountedXlsx({ sections, month, monthName: monthLabel(month), business, scope }); return; }
       await downloadVerificationXlsx({ sections, month, monthName: monthLabel(month), business, scope });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Download failed");
     }
   }
   async function print() {
-    const { printVerification } = await import("@/lib/stock-verification-export");
+    const { printVerification, printNotCounted } = await import("@/lib/stock-verification-export");
+    if (show === "not_counted") {
+      if (!printNotCounted({ sections, monthName: monthLabel(month), business, scope })) toast.error("Allow pop-ups to print the report");
+      return;
+    }
     if (!printVerification({ sections, monthName: monthLabel(month), business, scope, summary: summaryPairs })) {
       toast.error("Allow pop-ups to print the report");
     }
@@ -100,7 +105,7 @@ function StockVerificationPage() {
         <Button asChild variant="ghost" size="sm" className="hidden md:inline-flex">
           <Link to="/adjustments"><ArrowLeft className="h-4 w-4" /> Adjustments</Link>
         </Button>
-        <h1 className="hidden text-xl font-semibold md:block">Stock Verification — {monthLabel(month)}</h1>
+        <h1 className="hidden text-xl font-semibold md:block">{show === "not_counted" ? "Not Counted Products" : "Stock Verification"} — {monthLabel(month)}</h1>
         <div className="ml-auto flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={excel} disabled={!visible.length}><FileDown className="h-4 w-4" /> Excel</Button>
           <Button variant="outline" size="sm" onClick={print} disabled={!visible.length}><Printer className="h-4 w-4" /> Print / PDF</Button>
@@ -135,16 +140,16 @@ function StockVerificationPage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="min-w-[10rem] space-y-1 text-xs text-muted-foreground">
+          <div className="space-y-1 text-xs text-muted-foreground">
             <span className="block">Show</span>
-            <Select value={show} onValueChange={(v) => setShow(v as Show)}>
-              <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All products</SelectItem>
-                <SelectItem value="diff">Short / excess only</SelectItem>
-                <SelectItem value="not_counted">Not counted</SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="inline-flex rounded-md border p-0.5" role="tablist">
+              {([["all", "All"], ["diff", "Differences"], ["not_counted", `Not counted (${sum.notCounted})`]] as const).map(([k, label]) => (
+                <button key={k} type="button" role="tab" aria-selected={show === k} onClick={() => setShow(k)}
+                  className={`whitespace-nowrap rounded px-2.5 py-1.5 text-xs ${show === k ? (k === "not_counted" ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground") : "text-muted-foreground hover:text-foreground"}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -161,10 +166,13 @@ function StockVerificationPage() {
               ["Matched", String(sum.matched), "text-emerald-700"],
               ["Short", String(sum.short), "text-destructive", sum.short ? `−${tk(sum.shortVal)}` : ""],
               ["Excess", String(sum.excess), "text-amber-600", sum.excess ? `+${tk(sum.excessVal)}` : ""],
-              ["Not counted", String(sum.notCounted), "text-muted-foreground"],
+              ["Not counted", String(sum.notCounted), sum.notCounted ? "text-destructive" : "text-emerald-700"],
               ["Net change", `${sum.net < 0 ? "−" : sum.net > 0 ? "+" : ""}${tk(sum.net)}`, sum.net < 0 ? "text-destructive" : sum.net > 0 ? "text-amber-600" : ""],
             ].map(([label, value, tone, sub]) => (
-              <div key={label} className="rounded-xl border bg-card p-3">
+              <div key={label} role={label === "Not counted" ? "button" : undefined} tabIndex={label === "Not counted" ? 0 : undefined}
+                onClick={label === "Not counted" ? () => setShow("not_counted") : undefined}
+                onKeyDown={label === "Not counted" ? (e) => { if (e.key === "Enter") setShow("not_counted"); } : undefined}
+                className={`rounded-xl border bg-card p-3 ${label === "Not counted" ? `cursor-pointer hover:border-destructive ${show === "not_counted" ? "border-destructive ring-1 ring-destructive" : ""}` : ""}`}>
                 <p className="text-xs text-muted-foreground">{label}</p>
                 <p className={`text-xl font-semibold tabular-nums ${label === "Counted" ? "" : tone}`}>{value}</p>
                 {(label === "Counted" ? tone : sub) && <p className="text-xs text-muted-foreground tabular-nums">{label === "Counted" ? tone : sub}</p>}
@@ -174,7 +182,7 @@ function StockVerificationPage() {
 
           {q.data.counts === 0 && (
             <p className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
-              No count saved for {monthLabel(month)} yet. In Inventory open <b>Stock Adjustment</b>, keep “Monthly stock count” ticked for this month,
+              No count saved for {monthLabel(month)} yet. Open <b>Stock Count</b>, keep “Monthly count” ticked for this month,
               type the counted numbers and save. Until then System Stock shows the month-end figure.
             </p>
           )}

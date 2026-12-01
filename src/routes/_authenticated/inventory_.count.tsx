@@ -53,6 +53,8 @@ function StockCountPage() {
   const [biz, setBiz] = useState<Project>("pcv");
   const [catId, setCatId] = useState<string>(ALL);
   const [q, setQ] = useState("");
+  // Which products to list: everything, only the ones not counted (saved) yet, or only the counted ones.
+  const [view, setView] = useState<"all" | "todo" | "done">("all");
   const [values, setValues] = useState<Record<string, string>>(() => readDraft(defaultCountMonth()));
   const [saving, setSaving] = useState(false);
   // Row tools (admin): rename in place, full edit, delete with a confirm.
@@ -128,8 +130,10 @@ function StockCountPage() {
   const catProducts = useMemo(() => rows.map((r) => r.p), [rows]);
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return s ? rows.filter(({ p }) => p.name.toLowerCase().includes(s) || (p.sku ?? "").toLowerCase().includes(s)) : rows;
-  }, [rows, q]);
+    return rows.filter(({ p }) =>
+      (view === "all" || (view === "todo" ? !counted[p.id] : !!counted[p.id])) &&
+      (!s || p.name.toLowerCase().includes(s) || (p.sku ?? "").toLowerCase().includes(s)));
+  }, [rows, q, view, counted]);
 
   const typed = (p: P) => {
     const raw = values[p.id];
@@ -139,7 +143,7 @@ function StockCountPage() {
   };
   const progress = (cid: string) => {
     const ps = productsOf(cid).map((r) => r.p);
-    return { done: ps.filter((p) => counted[p.id] || typed(p) !== null).length, total: ps.length, pending: ps.filter((p) => typed(p) !== null).length };
+    return { done: ps.filter((p) => counted[p.id] || typed(p) !== null).length, total: ps.length, pending: ps.filter((p) => typed(p) !== null).length, left: ps.filter((p) => !counted[p.id]).length };
   };
 
   const pendingHere = catProducts.filter((p) => typed(p) !== null);
@@ -297,7 +301,12 @@ function StockCountPage() {
                 <span className="mt-1 block h-1 overflow-hidden rounded-full bg-muted" aria-hidden>
                   <span className={`block h-full rounded-full ${done ? "bg-emerald-500" : "bg-primary"}`} style={{ width: `${pct(pg.done, pg.total)}%` }} />
                 </span>
-                {pg.pending > 0 && <span className="mt-0.5 hidden text-[11px] text-amber-700 md:block">{pg.pending} unsaved</span>}
+                {(pg.left > 0 || pg.pending > 0) && (
+                  <span className="mt-0.5 flex gap-2 whitespace-nowrap text-[11px]">
+                    {pg.left > 0 && <span className="text-destructive">{pg.left} left</span>}
+                    {pg.pending > 0 && <span className="hidden text-amber-700 md:inline">{pg.pending} unsaved</span>}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -309,10 +318,18 @@ function StockCountPage() {
             <div className="min-w-0">
               <h2 className="text-lg font-semibold leading-tight">{cat?.name ?? "—"}</h2>
               <p className="text-xs text-muted-foreground tabular-nums">
-                {here.done}/{here.total} counted{pendingHere.length ? ` · ${pendingHere.length} typed, not saved` : ""}{monthly ? ` · ${monthLabel(month)}` : ""}
+                {here.total - here.left}/{here.total} saved · <span className={here.left ? "text-destructive" : "text-emerald-700"}>{here.left} not counted</span>{pendingHere.length ? ` · ${pendingHere.length} typed, not saved` : ""}{monthly ? ` · ${monthLabel(month)}` : ""}
               </p>
             </div>
-            <div className="relative w-full sm:ml-auto sm:w-64">
+            <div className="inline-flex w-full rounded-lg border p-0.5 sm:ml-auto sm:w-auto" role="tablist" aria-label="Show">
+              {([["all", "All"], ["todo", `Not counted (${here.left})`], ["done", "Counted"]] as const).map(([k, label]) => (
+                <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
+                  className={`flex-1 whitespace-nowrap rounded-md px-3 py-1.5 text-sm sm:flex-none ${view === k ? (k === "todo" ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground") : "text-muted-foreground hover:text-foreground"}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="relative w-full sm:w-56">
               <Search className="absolute left-2.5 top-3 h-4 w-4 text-muted-foreground" />
               <Input className="h-10 pl-8" placeholder="Search in this category" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
@@ -325,7 +342,11 @@ function StockCountPage() {
           </div>
 
           {productsQ.isLoading && <p className="p-6 text-center text-sm text-muted-foreground">Loading…</p>}
-          {!productsQ.isLoading && list.length === 0 && <p className="p-6 text-center text-sm text-muted-foreground">No products.</p>}
+          {!productsQ.isLoading && list.length === 0 && (
+            <p className="p-6 text-center text-sm text-muted-foreground">
+              {view === "todo" && !q.trim() && here.total > 0 ? "✓ Everything here is counted." : "No products."}
+            </p>
+          )}
 
           <div className="divide-y">
             {list.map(({ p, g }, i) => {
