@@ -527,10 +527,10 @@ function ProductsTab() {
                 </p>
               )}
               <div className={`flex items-center gap-3 rounded-xl border bg-card p-2.5 ${selected.has(p.id) ? "border-primary bg-primary/5" : ""}`}>
-                <Checkbox checked={selected.has(p.id)} aria-label={`Select ${p.name}`}
+                <ProductThumb path={p.image_url} name={p.name} />
+                <Checkbox className="h-5 w-5 shrink-0" checked={selected.has(p.id)} aria-label={`Select ${p.name}`}
                   onCheckedChange={(v) => setSelected((prev) => { const n = new Set(prev); if (v) n.add(p.id); else n.delete(p.id); return n; })} />
-                <button type="button" className="flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={() => { setEditing(p); setOpen(true); }}>
-                  <ProductThumb path={p.image_url} name={p.name} />
+                <button type="button" className="-ml-1 flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={() => { setEditing(p); setOpen(true); }}>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium"><HighlightText text={p.name} ranges={searchRanges.get(p.id)} /></span>
                     <span className="block text-xs text-muted-foreground tabular-nums">
@@ -557,8 +557,9 @@ function ProductsTab() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-8">
-                  <Checkbox
+                <TableHead>
+                  <span className="flex items-center gap-2">
+                  <Checkbox className="h-5 w-5"
                     checked={filtered.length > 0 && filtered.every((p) => selected.has(p.id))}
                     onCheckedChange={(v) => {
                       setSelected((prev) => {
@@ -570,8 +571,9 @@ function ProductsTab() {
                     }}
                     aria-label="Select all"
                   />
+                  Name
+                  </span>
                 </TableHead>
-                <TableHead>Name</TableHead>
                 <TableHead>Category</TableHead>
                 <TableHead>SKU</TableHead>
                 <TableHead>Barcode</TableHead>
@@ -582,9 +584,9 @@ function ProductsTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isLoading && <TableRow><TableCell colSpan={9} className="text-center py-6 text-muted-foreground">Loading...</TableCell></TableRow>}
+              {isLoading && <TableRow><TableCell colSpan={8} className="text-center py-6 text-muted-foreground">Loading...</TableCell></TableRow>}
               {!isLoading && filtered.length === 0 && (
-                <TableRow><TableCell colSpan={9} className="text-center py-6 text-muted-foreground">No products yet.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="text-center py-6 text-muted-foreground">No products yet.</TableCell></TableRow>
               )}
               {sorted.map((p, i) => {
                 const low = Number(p.stock_quantity) <= Number(p.low_stock_threshold);
@@ -594,15 +596,17 @@ function ProductsTab() {
                   <Fragment key={p.id}>
                   {heading && (
                     <TableRow className="bg-muted/60 hover:bg-muted/60">
-                      <TableCell colSpan={9} className="py-2 text-sm font-semibold">
+                      <TableCell colSpan={8} className="py-2 text-sm font-semibold">
                         {catName(p)}
                         <span className="ml-2 text-xs font-normal text-muted-foreground">{catCounts.get(catKey(p)) ?? 0} products</span>
                       </TableCell>
                     </TableRow>
                   )}
                   <TableRow data-state={selected.has(p.id) ? "selected" : undefined}>
-                    <TableCell>
-                      <Checkbox
+                    <TableCell className="font-medium">
+                      <div className="flex items-center gap-2">
+                        <ProductThumb path={p.image_url} name={p.name} />
+                      <Checkbox className="h-5 w-5 shrink-0"
                         checked={selected.has(p.id)}
                         onCheckedChange={(v) => {
                           setSelected((prev) => {
@@ -613,10 +617,6 @@ function ProductsTab() {
                         }}
                         aria-label={`Select ${p.name}`}
                       />
-                    </TableCell>
-                    <TableCell className="font-medium">
-                      <div className="flex items-center gap-2">
-                        <ProductThumb path={p.image_url} name={p.name} />
                         <HighlightText text={p.name} ranges={searchRanges.get(p.id)} />
                         {!p.is_active && <Badge variant="secondary" className="ml-1">Inactive</Badge>}
                         {p.no_stock && <Badge variant="outline" className="ml-1 border-amber-300 bg-amber-50 text-amber-800">Bulk</Badge>}

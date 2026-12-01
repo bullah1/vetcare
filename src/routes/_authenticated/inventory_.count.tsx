@@ -385,7 +385,7 @@ function StockCountPage() {
                       <>
                         {isAdmin && (
                           <input type="checkbox" aria-label={`Select ${p.name}`} title="Select to change category"
-                            className="h-4 w-4 shrink-0 accent-primary" checked={picked.has(p.id)} onChange={() => togglePick(p.id)} />
+                            className="-mr-0.5 h-5 w-5 shrink-0 accent-primary" checked={picked.has(p.id)} onChange={() => togglePick(p.id)} />
                         )}
                         <span className="min-w-0 flex-1 text-sm font-medium leading-snug [overflow-wrap:anywhere]">{p.name}</span>
                         {isAdmin && (
