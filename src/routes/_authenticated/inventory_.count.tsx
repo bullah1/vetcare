@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CheckCircle2, ClipboardList, FileBarChart, Pencil, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -31,6 +31,8 @@ type P = {
   project: string | null; category_id: string | null; is_active: boolean;
 };
 
+const ALL = "all";
+const OTHER = "other";
 const fmt = (v: number) => Number(v).toLocaleString("en-US", { maximumFractionDigits: 3 });
 const draftKey = (month: string) => `stock-count-draft:${month}`;
 function readDraft(month: string): Record<string, string> {
@@ -49,7 +51,7 @@ function StockCountPage() {
   const [month, setMonth] = useState(defaultCountMonth());
   const [monthly, setMonthly] = useState(true);
   const [biz, setBiz] = useState<Project>("pcv");
-  const [catId, setCatId] = useState<string>("");
+  const [catId, setCatId] = useState<string>(ALL);
   const [q, setQ] = useState("");
   const [values, setValues] = useState<Record<string, string>>(() => readDraft(defaultCountMonth()));
   const [saving, setSaving] = useState(false);
@@ -81,25 +83,48 @@ function StockCountPage() {
     () => cats.filter((c) => c.is_active && asProject(c.project) === biz && c.name !== "Service"),
     [cats, biz],
   );
+  const serviceIds = useMemo(
+    () => new Set(cats.filter((c) => c.name === "Service").map((c) => c.id)),
+    [cats],
+  );
   const byCat = useMemo(() => {
+    const known = new Set(bizCats.map((c) => c.id));
     const m = new Map<string, P[]>();
     for (const p of productsQ.data ?? []) {
-      if (asProject(p.project) !== biz || !p.category_id) continue;
-      (m.get(p.category_id) ?? m.set(p.category_id, []).get(p.category_id)!).push(p);
+      if (asProject(p.project) !== biz) continue;
+      if (p.category_id && serviceIds.has(p.category_id)) continue; // services are not stock
+      const key = p.category_id && known.has(p.category_id) ? p.category_id : OTHER;
+      (m.get(key) ?? m.set(key, []).get(key)!).push(p);
     }
     for (const list of m.values()) list.sort((a, b) => a.name.localeCompare(b.name));
     return m;
-  }, [productsQ.data, biz]);
+  }, [productsQ.data, biz, bizCats, serviceIds]);
+
+  // Category buttons: All, the business's categories, then Other when something has no live category.
+  const groups = useMemo(() => {
+    const g = bizCats.map((c) => ({ id: c.id, name: c.name }));
+    if (byCat.has(OTHER)) g.push({ id: OTHER, name: "Other / Uncategorized" });
+    return g;
+  }, [bizCats, byCat]);
+  const navItems = useMemo(() => [{ id: ALL, name: "All Categories" }, ...groups], [groups]);
+  const groupName = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups]);
 
   useEffect(() => {
-    if (!bizCats.some((c) => c.id === catId)) setCatId(bizCats.find((c) => byCat.has(c.id))?.id ?? bizCats[0]?.id ?? "");
-  }, [bizCats, byCat]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!navItems.some((c) => c.id === catId)) setCatId(ALL);
+  }, [navItems]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const catProducts = byCat.get(catId) ?? [];
+  /** Products of a button, with the group each one belongs to (for headings under All). */
+  const productsOf = (cid: string): { p: P; g: string }[] =>
+    cid === ALL
+      ? groups.flatMap((g) => (byCat.get(g.id) ?? []).map((p) => ({ p, g: g.id })))
+      : (byCat.get(cid) ?? []).map((p) => ({ p, g: cid }));
+
+  const rows = useMemo(() => productsOf(catId), [catId, groups, byCat]); // eslint-disable-line react-hooks/exhaustive-deps
+  const catProducts = useMemo(() => rows.map((r) => r.p), [rows]);
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return s ? catProducts.filter((p) => p.name.toLowerCase().includes(s) || (p.sku ?? "").toLowerCase().includes(s)) : catProducts;
-  }, [catProducts, q]);
+    return s ? rows.filter(({ p }) => p.name.toLowerCase().includes(s) || (p.sku ?? "").toLowerCase().includes(s)) : rows;
+  }, [rows, q]);
 
   const typed = (p: P) => {
     const raw = values[p.id];
@@ -108,13 +133,13 @@ function StockCountPage() {
     return Number.isNaN(v) || v < 0 ? null : v;
   };
   const progress = (cid: string) => {
-    const ps = byCat.get(cid) ?? [];
+    const ps = productsOf(cid).map((r) => r.p);
     return { done: ps.filter((p) => counted[p.id] || typed(p) !== null).length, total: ps.length, pending: ps.filter((p) => typed(p) !== null).length };
   };
 
   const pendingHere = catProducts.filter((p) => typed(p) !== null);
   const changesHere = pendingHere.filter((p) => typed(p) !== Number(p.stock_quantity));
-  const cat = bizCats.find((c) => c.id === catId);
+  const cat = navItems.find((c) => c.id === catId);
 
   async function save() {
     if (!pendingHere.length) return;
@@ -207,11 +232,8 @@ function StockCountPage() {
     }
   }
 
-  const totals = useMemo(() => {
-    let done = 0, all = 0;
-    for (const c of bizCats) { const p = progress(c.id); done += p.done; all += p.total; }
-    return { done, all };
-  }, [bizCats, byCat, values, counted]); // eslint-disable-line react-hooks/exhaustive-deps
+  const totalsP = progress(ALL);
+  const totals = { done: totalsP.done, all: totalsP.total };
 
   const bizLabel = PROJECTS.find((x) => x.key === biz)?.label;
   const here = progress(catId);
@@ -251,7 +273,7 @@ function StockCountPage() {
         {/* Categories: a sticky chip row on phones, a sticky list on PC */}
         <nav aria-label="Categories"
           className="sticky top-14 z-20 -mx-3 flex gap-1.5 overflow-x-auto border-b bg-background/95 px-3 py-2 backdrop-blur md:top-[4.5rem] md:mx-0 md:max-h-[calc(100vh-6rem)] md:flex-col md:overflow-y-auto md:rounded-xl md:border md:bg-card md:p-2">
-          {bizCats.map((c) => {
+          {navItems.map((c) => {
             const pg = progress(c.id);
             const done = pg.total > 0 && pg.done === pg.total;
             const on = c.id === catId;
@@ -301,7 +323,9 @@ function StockCountPage() {
           {!productsQ.isLoading && list.length === 0 && <p className="p-6 text-center text-sm text-muted-foreground">No products.</p>}
 
           <div className="divide-y">
-            {list.map((p, i) => {
+            {list.map(({ p, g }, i) => {
+              const heading = catId === ALL && !q.trim() && (i === 0 || list[i - 1].g !== g);
+              const hp = heading ? progress(g) : null;
               const current = Number(p.stock_quantity);
               const v = typed(p);
               const delta = v === null ? null : Math.round((v - current) * 1000) / 1000;
@@ -313,7 +337,14 @@ function StockCountPage() {
                 </span>
               );
               return (
-                <div key={p.id}
+                <Fragment key={p.id}>
+                {heading && hp && (
+                  <div className="flex items-center justify-between gap-2 bg-muted/70 px-3 py-1.5 text-xs font-semibold uppercase text-foreground">
+                    <span>{groupName.get(g)}</span>
+                    <span className="font-normal normal-case tabular-nums text-muted-foreground">{hp.done}/{hp.total} counted</span>
+                  </div>
+                )}
+                <div
                   className={`grid grid-cols-[1.75rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 px-3 py-2 focus-within:bg-primary/10 md:gap-x-3 ${COLS} ${v !== null ? "bg-amber-50/60 dark:bg-amber-500/5" : saved ? "bg-emerald-50/50 dark:bg-emerald-500/5" : ""}`}>
                   <span className="self-start pt-1 text-right text-xs text-muted-foreground tabular-nums md:self-center md:pt-0">{String(i + 1).padStart(2, "0")}</span>
                   <div className="flex min-w-0 items-center gap-1">
@@ -366,6 +397,7 @@ function StockCountPage() {
                     </div>
                   )}
                 </div>
+                </Fragment>
               );
             })}
           </div>
