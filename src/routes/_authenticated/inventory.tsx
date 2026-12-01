@@ -370,6 +370,31 @@ function ProductsTab() {
         <Button variant="outline" size="sm" onClick={() => setSheetOpen(true)}>
           <ClipboardList className="h-4 w-4" /> Stock Sheet
         </Button>
+        <Button variant="outline" size="sm" onClick={async () => {
+          try {
+            const { downloadStockValueXlsx } = await import("@/lib/stock-value-export");
+            const keys = projectFilter === "all" ? PROJECTS.map((x) => x.key) : [projectFilter];
+            const sheets = keys.map((k) => {
+              const list = products
+                .filter((p) => p.is_active && (p.project ?? "pcv") === k && catName(p) !== "Service")
+                .sort((a, b) => catRank(a) - catRank(b) || catName(a).localeCompare(catName(b)) || a.name.localeCompare(b.name));
+              const secs = new Map<string, { name: string; purchase: number; sale: number; qty: number }[]>();
+              for (const p of list) {
+                const t = catName(p) || "Other / Uncategorized";
+                (secs.get(t) ?? secs.set(t, []).get(t)!).push({
+                  name: p.name.replace(/\s+/g, " ").trim(), purchase: Number(p.purchase_price) || 0,
+                  sale: Number(p.selling_price) || 0, qty: Number(p.stock_quantity) || 0,
+                });
+              }
+              return { business: projectLabel(k), sections: [...secs].map(([title, items]) => ({ title, items })) };
+            });
+            await downloadStockValueXlsx(sheets);
+          } catch (e) {
+            toast.error(e instanceof Error ? e.message : "Download failed");
+          }
+        }}>
+          <FileDown className="h-4 w-4" /> Stock Value List
+        </Button>
         <Button asChild variant="outline" size="sm">
           <Link to="/adjustments/verification"><FileDown className="h-4 w-4" /> Verification Report</Link>
         </Button>
