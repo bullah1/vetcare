@@ -378,8 +378,8 @@ function ProductsTab() {
             <Tags className="h-4 w-4" /> Change category ({selected.size})
           </Button>
         )}
-        <Button variant="outline" size="sm" onClick={() => setCountOpen(true)}>
-          <ClipboardEdit className="h-4 w-4" /> Stock Adjustment
+        <Button asChild variant="outline" size="sm">
+          <Link to="/inventory/count"><ClipboardEdit className="h-4 w-4" /> Stock Adjustment</Link>
         </Button>
         <StockCountDialog open={countOpen} onOpenChange={setCountOpen} products={[...filtered].filter((p) => catName(p) !== "Service").sort((a, b) => catRank(a) - catRank(b) || catName(a).localeCompare(catName(b)) || a.name.localeCompare(b.name)).map((p) => ({ ...p, category: catName(p) }))} />
         <Button

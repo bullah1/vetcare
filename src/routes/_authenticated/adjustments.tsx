@@ -89,6 +89,9 @@ function AdjustmentsPage() {
         actions={
           <>
             <Button asChild variant="outline">
+              <Link to="/inventory/count"><ClipboardEdit className="h-4 w-4 mr-2" /> Stock Count</Link>
+            </Button>
+            <Button asChild variant="outline">
               <Link to="/adjustments/verification"><FileBarChart className="h-4 w-4 mr-2" /> Stock Verification Report</Link>
             </Button>
             <Button onClick={() => setOpen(true)}>

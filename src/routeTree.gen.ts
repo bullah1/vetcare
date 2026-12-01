@@ -46,6 +46,7 @@ import { Route as AuthenticatedStaffRouteImport } from './routes/_authenticated/
 import { Route as ApiSteadfastWebhookRouteImport } from './routes/api/steadfast-webhook'
 import { Route as AuthenticatedAdjustmentsVerificationRouteImport } from './routes/_authenticated/adjustments_.verification'
 import { Route as AuthenticatedCustomersIdRouteImport } from './routes/_authenticated/customers.$id'
+import { Route as AuthenticatedInventoryCountRouteImport } from './routes/_authenticated/inventory_.count'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -247,6 +248,12 @@ const AuthenticatedCustomersIdRoute =
     path: '/customers/$id',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedInventoryCountRoute =
+  AuthenticatedInventoryCountRouteImport.update({
+    id: '/inventory_/count',
+    path: '/inventory/count',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -285,6 +292,7 @@ export interface FileRoutesByFullPath {
   '/api/steadfast-webhook': typeof ApiSteadfastWebhookRoute
   '/adjustments/verification': typeof AuthenticatedAdjustmentsVerificationRoute
   '/customers/$id': typeof AuthenticatedCustomersIdRoute
+  '/inventory/count': typeof AuthenticatedInventoryCountRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -323,6 +331,7 @@ export interface FileRoutesByTo {
   '/api/steadfast-webhook': typeof ApiSteadfastWebhookRoute
   '/adjustments/verification': typeof AuthenticatedAdjustmentsVerificationRoute
   '/customers/$id': typeof AuthenticatedCustomersIdRoute
+  '/inventory/count': typeof AuthenticatedInventoryCountRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -363,6 +372,7 @@ export interface FileRoutesById {
   '/api/steadfast-webhook': typeof ApiSteadfastWebhookRoute
   '/_authenticated/adjustments_/verification': typeof AuthenticatedAdjustmentsVerificationRoute
   '/_authenticated/customers/$id': typeof AuthenticatedCustomersIdRoute
+  '/_authenticated/inventory_/count': typeof AuthenticatedInventoryCountRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -403,6 +413,7 @@ export interface FileRouteTypes {
     | '/api/steadfast-webhook'
     | '/adjustments/verification'
     | '/customers/$id'
+    | '/inventory/count'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -441,6 +452,7 @@ export interface FileRouteTypes {
     | '/api/steadfast-webhook'
     | '/adjustments/verification'
     | '/customers/$id'
+    | '/inventory/count'
   id:
     | '__root__'
     | '/'
@@ -480,6 +492,7 @@ export interface FileRouteTypes {
     | '/api/steadfast-webhook'
     | '/_authenticated/adjustments_/verification'
     | '/_authenticated/customers/$id'
+    | '/_authenticated/inventory_/count'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -750,6 +763,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCustomersIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/inventory_/count': {
+      id: '/_authenticated/inventory_/count'
+      path: '/inventory/count'
+      fullPath: '/inventory/count'
+      preLoaderRoute: typeof AuthenticatedInventoryCountRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
   }
 }
 
@@ -787,6 +807,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedStaffRoute: typeof AuthenticatedStaffRoute
   AuthenticatedAdjustmentsVerificationRoute: typeof AuthenticatedAdjustmentsVerificationRoute
   AuthenticatedCustomersIdRoute: typeof AuthenticatedCustomersIdRoute
+  AuthenticatedInventoryCountRoute: typeof AuthenticatedInventoryCountRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -825,6 +846,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdjustmentsVerificationRoute:
     AuthenticatedAdjustmentsVerificationRoute,
   AuthenticatedCustomersIdRoute: AuthenticatedCustomersIdRoute,
+  AuthenticatedInventoryCountRoute: AuthenticatedInventoryCountRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
