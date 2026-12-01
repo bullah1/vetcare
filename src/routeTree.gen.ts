@@ -44,6 +44,7 @@ import { Route as AuthenticatedSalesHistoryRouteImport } from './routes/_authent
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedStaffRouteImport } from './routes/_authenticated/staff'
 import { Route as ApiSteadfastWebhookRouteImport } from './routes/api/steadfast-webhook'
+import { Route as AuthenticatedAdjustmentsVerificationRouteImport } from './routes/_authenticated/adjustments_.verification'
 import { Route as AuthenticatedCustomersIdRouteImport } from './routes/_authenticated/customers.$id'
 
 const IndexRoute = IndexRouteImport.update({
@@ -234,6 +235,12 @@ const ApiSteadfastWebhookRoute = ApiSteadfastWebhookRouteImport.update({
   path: '/api/steadfast-webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAdjustmentsVerificationRoute =
+  AuthenticatedAdjustmentsVerificationRouteImport.update({
+    id: '/adjustments_/verification',
+    path: '/adjustments/verification',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedCustomersIdRoute =
   AuthenticatedCustomersIdRouteImport.update({
     id: '/customers/$id',
@@ -276,6 +283,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AuthenticatedSettingsRoute
   '/staff': typeof AuthenticatedStaffRoute
   '/api/steadfast-webhook': typeof ApiSteadfastWebhookRoute
+  '/adjustments/verification': typeof AuthenticatedAdjustmentsVerificationRoute
   '/customers/$id': typeof AuthenticatedCustomersIdRoute
 }
 export interface FileRoutesByTo {
@@ -313,6 +321,7 @@ export interface FileRoutesByTo {
   '/settings': typeof AuthenticatedSettingsRoute
   '/staff': typeof AuthenticatedStaffRoute
   '/api/steadfast-webhook': typeof ApiSteadfastWebhookRoute
+  '/adjustments/verification': typeof AuthenticatedAdjustmentsVerificationRoute
   '/customers/$id': typeof AuthenticatedCustomersIdRoute
 }
 export interface FileRoutesById {
@@ -352,6 +361,7 @@ export interface FileRoutesById {
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/staff': typeof AuthenticatedStaffRoute
   '/api/steadfast-webhook': typeof ApiSteadfastWebhookRoute
+  '/_authenticated/adjustments_/verification': typeof AuthenticatedAdjustmentsVerificationRoute
   '/_authenticated/customers/$id': typeof AuthenticatedCustomersIdRoute
 }
 export interface FileRouteTypes {
@@ -391,6 +401,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/staff'
     | '/api/steadfast-webhook'
+    | '/adjustments/verification'
     | '/customers/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -428,6 +439,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/staff'
     | '/api/steadfast-webhook'
+    | '/adjustments/verification'
     | '/customers/$id'
   id:
     | '__root__'
@@ -466,6 +478,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings'
     | '/_authenticated/staff'
     | '/api/steadfast-webhook'
+    | '/_authenticated/adjustments_/verification'
     | '/_authenticated/customers/$id'
   fileRoutesById: FileRoutesById
 }
@@ -723,6 +736,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSteadfastWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/adjustments_/verification': {
+      id: '/_authenticated/adjustments_/verification'
+      path: '/adjustments/verification'
+      fullPath: '/adjustments/verification'
+      preLoaderRoute: typeof AuthenticatedAdjustmentsVerificationRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/customers/$id': {
       id: '/_authenticated/customers/$id'
       path: '/customers/$id'
@@ -765,6 +785,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSalesHistoryRoute: typeof AuthenticatedSalesHistoryRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedStaffRoute: typeof AuthenticatedStaffRoute
+  AuthenticatedAdjustmentsVerificationRoute: typeof AuthenticatedAdjustmentsVerificationRoute
   AuthenticatedCustomersIdRoute: typeof AuthenticatedCustomersIdRoute
 }
 
@@ -801,6 +822,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSalesHistoryRoute: AuthenticatedSalesHistoryRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedStaffRoute: AuthenticatedStaffRoute,
+  AuthenticatedAdjustmentsVerificationRoute:
+    AuthenticatedAdjustmentsVerificationRoute,
   AuthenticatedCustomersIdRoute: AuthenticatedCustomersIdRoute,
 }
 

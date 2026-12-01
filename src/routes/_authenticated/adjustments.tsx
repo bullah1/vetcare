@@ -1,6 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { ClipboardEdit, Plus, Search, Trash2 } from "lucide-react";
+import { ClipboardEdit, FileBarChart, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -87,9 +87,14 @@ function AdjustmentsPage() {
         description="Damaged, lost, expired, or manual stock correction"
         icon={ClipboardEdit}
         actions={
-          <Button onClick={() => setOpen(true)}>
-            <Plus className="h-4 w-4 mr-2" /> New Adjustment
-          </Button>
+          <>
+            <Button asChild variant="outline">
+              <Link to="/adjustments/verification"><FileBarChart className="h-4 w-4 mr-2" /> Stock Verification Report</Link>
+            </Button>
+            <Button onClick={() => setOpen(true)}>
+              <Plus className="h-4 w-4 mr-2" /> New Adjustment
+            </Button>
+          </>
         }
       />
 

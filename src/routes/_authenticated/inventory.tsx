@@ -1,7 +1,7 @@
 import { asBiz, bizLabel, bizMatches, type Biz } from "@/components/BusinessBadge";
 import { BusinessPicker } from "@/components/BusinessPicker";
 import { SupplierLedgerDialog } from "@/components/SupplierLedgerDialog";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Package, Plus, Search, AlertTriangle, Truck, PackagePlus, Printer, Wand2, ClipboardEdit, FileDown, Trash2, Upload, ClipboardList, Tags } from "lucide-react";
@@ -370,6 +370,9 @@ function ProductsTab() {
         <Button variant="outline" size="sm" onClick={() => setSheetOpen(true)}>
           <ClipboardList className="h-4 w-4" /> Stock Sheet
         </Button>
+        <Button asChild variant="outline" size="sm">
+          <Link to="/adjustments/verification"><FileDown className="h-4 w-4" /> Verification Report</Link>
+        </Button>
         {isAdmin && selected.size > 0 && (
           <Button variant="outline" size="sm" onClick={() => setRecatOpen(true)}>
             <Tags className="h-4 w-4" /> Change category ({selected.size})
@@ -378,7 +381,7 @@ function ProductsTab() {
         <Button variant="outline" size="sm" onClick={() => setCountOpen(true)}>
           <ClipboardEdit className="h-4 w-4" /> Stock Adjustment
         </Button>
-        <StockCountDialog open={countOpen} onOpenChange={setCountOpen} products={filtered} />
+        <StockCountDialog open={countOpen} onOpenChange={setCountOpen} products={[...filtered].filter((p) => catName(p) !== "Service").sort((a, b) => catRank(a) - catRank(b) || catName(a).localeCompare(catName(b)) || a.name.localeCompare(b.name)).map((p) => ({ ...p, category: catName(p) }))} />
         <Button
           variant="secondary"
           size="sm"
