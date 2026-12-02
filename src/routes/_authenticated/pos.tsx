@@ -449,7 +449,11 @@ async function loadPosProductsByIds(ids: string[]): Promise<Product[]> {
   if (ids.length === 0) return [];
   return withSchemaFallback(
     "products.project",
-    () => loadPosProductsWith(",project", ids),
+    () => withSchemaFallback(
+      "products.is_service",
+      () => loadPosProductsWith(",project,is_service", ids),
+      () => loadPosProductsWith(",project", ids),
+    ),
     () => loadPosProductsWith("", ids),
   );
 }
@@ -1003,12 +1007,16 @@ function POSPage() {
   // Same product again → its existing cart line grows (no duplicate lines).
   const addToCart = useCallback((p: Product, qty = 1) => {
     const stock = Number(p.stock_quantity);
+    if (!p.is_service && !(priceFor(p, isB2bRef.current) > 0)) {
+      toast.error(`${p.name.trim()}: selling price is ৳0 — set the price in Inventory first`);
+      return;
+    }
     if (!oosRef.current && !p.is_service) {
       const inCart = cartRef.current.find((l) => l.product_id === p.id)?.quantity ?? 0;
       if (inCart + qty > stock) {
         toast.error(stock - inCart > 0
           ? `${p.name}: only ${Math.max(0, stock - inCart)} more in stock`
-          : `${p.name}: out of stock — out-of-stock selling is off`);
+          : `${p.name}: out of stock — add stock first (Purchase / Stock Count)`);
         return;
       }
     }
@@ -1265,10 +1273,6 @@ function POSPage() {
       if (cart.length === 0) throw new Error("Cart is empty");
       const zeroLine = cart.find((l) => !(l.quantity > 0));
       if (zeroLine) throw new Error(`Set a quantity for ${zeroLine.name} or remove it`);
-      if (!oosAllowed) {
-        const over = cart.find((l) => !l.service && l.quantity > l.stock_quantity);
-        if (over) throw new Error(`${over.name}: only ${Math.max(0, over.stock_quantity)} in stock — lower the quantity, or add the stock first (Purchase / Stock Count).`);
-      }
       // Prices may have changed since POS was opened (Inventory, Purchases, another counter).
       // Re-read them; lines whose price was not typed by hand take today's price.
       // The customer may have been made B2B / retail on another screen or device.
@@ -1287,7 +1291,11 @@ function POSPage() {
         const p = byId.get(l.product_id);
         if (!p) return l;
         const list = priceFor(p, isB2b);
-        const next = { ...l, list_price: list, min_price: p.min_selling_price ?? null };
+        // Today's stock and service flag, read just now (another counter may have sold some).
+        const next = {
+          ...l, list_price: list, min_price: p.min_selling_price ?? null,
+          stock_quantity: Number(p.stock_quantity), service: !!p.is_service,
+        };
         if (!l.price_edited && Math.abs(list - l.unit_price) > 0.004) {
           changes.push(`${l.name.trim()}: ৳${l.unit_price.toFixed(2)} → ৳${list.toFixed(2)}`);
           next.unit_price = list;
@@ -1295,6 +1303,15 @@ function POSPage() {
         return next;
       });
       setCart(repriced);
+      if (!oosAllowed) {
+        // Same product on two lines counts together.
+        const need = new Map<string, number>();
+        for (const l of repriced) if (!l.service) need.set(l.product_id, (need.get(l.product_id) ?? 0) + l.quantity);
+        const over = repriced.find((l) => !l.service && (need.get(l.product_id) ?? 0) > l.stock_quantity + 1e-9);
+        if (over) throw new Error(`${over.name.trim()}: only ${Math.max(0, over.stock_quantity)} in stock — lower the quantity, or add the stock first (Purchase / Stock Count).`);
+        const free = repriced.find((l) => !l.service && !(Number(l.list_price) > 0));
+        if (free) throw new Error(`${free.name.trim()}: price is ৳0 — set the selling price in Inventory first.`);
+      }
       if (changes.length) {
         throw new Error(`Price updated — ${changes.join(", ")}. Check the bill and press Charge again.`);
       }
