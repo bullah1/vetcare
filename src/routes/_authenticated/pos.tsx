@@ -258,11 +258,12 @@ const PosThumb = memo(function PosThumb({ path, name }: { path: string | null; n
 
 const ProductCard = memo(function ProductCard({ p, ranges, onAdd, active = false }: { p: Product; ranges?: MatchRange[]; onAdd: (p: Product) => void; active?: boolean }) {
   const qty = Number(p.stock_quantity);
-  const out = qty <= 0;
+  const svc = !!p.is_service;
+  const out = !svc && qty <= 0;
   const threshold = Number(p.low_stock_threshold ?? 0);
-  const low = !out && threshold > 0 && qty <= threshold;
-  const stockTone = out ? "text-destructive" : low ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400";
-  const dot = out ? "bg-destructive" : low ? "bg-amber-500" : "bg-emerald-500";
+  const low = !svc && !out && threshold > 0 && qty <= threshold;
+  const stockTone = svc ? "text-sky-700 dark:text-sky-400" : out ? "text-destructive" : low ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400";
+  const dot = svc ? "bg-sky-500" : out ? "bg-destructive" : low ? "bg-amber-500" : "bg-emerald-500";
   return (
     <button
       type="button"
@@ -281,7 +282,7 @@ const ProductCard = memo(function ProductCard({ p, ranges, onAdd, active = false
         <span className="text-[15px] font-semibold tabular-nums">৳{Number(p.selling_price).toLocaleString("en-BD", { maximumFractionDigits: 2 })}</span>
         <span className={`flex min-w-0 items-center gap-1 truncate text-[11px] font-medium tabular-nums ${stockTone}`}>
           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />
-          {out ? "Out of stock" : `${qty}${p.unit ? ` ${p.unit}` : ""}`}
+          {svc ? "Service" : out ? "Out of stock" : `${qty}${p.unit ? ` ${p.unit}` : ""}`}
         </span>
       </div>
     </button>
@@ -291,11 +292,12 @@ const ProductCard = memo(function ProductCard({ p, ranges, onAdd, active = false
 /** Same product as a compact list row (list view). */
 const ProductRow = memo(function ProductRow({ p, ranges, onAdd, active = false }: { p: Product; ranges?: MatchRange[]; onAdd: (p: Product) => void; active?: boolean }) {
   const qty = Number(p.stock_quantity);
-  const out = qty <= 0;
+  const svc = !!p.is_service;
+  const out = !svc && qty <= 0;
   const threshold = Number(p.low_stock_threshold ?? 0);
-  const low = !out && threshold > 0 && qty <= threshold;
-  const stockTone = out ? "text-destructive" : low ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400";
-  const dot = out ? "bg-destructive" : low ? "bg-amber-500" : "bg-emerald-500";
+  const low = !svc && !out && threshold > 0 && qty <= threshold;
+  const stockTone = svc ? "text-sky-700 dark:text-sky-400" : out ? "text-destructive" : low ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400";
+  const dot = svc ? "bg-sky-500" : out ? "bg-destructive" : low ? "bg-amber-500" : "bg-emerald-500";
   return (
     <button
       type="button"
@@ -310,11 +312,11 @@ const ProductRow = memo(function ProductRow({ p, ranges, onAdd, active = false }
       </span>
       <span className={`hidden w-28 shrink-0 items-center justify-end gap-1 text-[11px] font-medium tabular-nums sm:flex ${stockTone}`}>
         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />
-        {out ? "Out of stock" : `${qty}${p.unit ? ` ${p.unit}` : ""}`}
+        {svc ? "Service" : out ? "Out of stock" : `${qty}${p.unit ? ` ${p.unit}` : ""}`}
       </span>
       <span className="w-20 shrink-0 text-right">
         <span className="block text-[14px] font-semibold tabular-nums">৳{Number(p.selling_price).toLocaleString("en-BD", { maximumFractionDigits: 2 })}</span>
-        <span className={`block text-[11px] tabular-nums sm:hidden ${stockTone}`}>{out ? "Out" : `${qty}${p.unit ? ` ${p.unit}` : ""}`}</span>
+        <span className={`block text-[11px] tabular-nums sm:hidden ${stockTone}`}>{svc ? "Service" : out ? "Out" : `${qty}${p.unit ? ` ${p.unit}` : ""}`}</span>
       </span>
     </button>
   );
@@ -345,10 +347,14 @@ type Product = {
   loose_sale?: boolean | null;
   /** Product category (Dry Food, Wet Food …) and its name, for the POS category filter. */
   category_id?: string | null; cat_name?: string | null;
+  /** Service (doctor fee, x-ray …): billed without stock. */
+  is_service?: boolean | null;
 };
 type CartLine = {
   /** Part quantities allowed (loose sale product). */
   loose?: boolean;
+  /** Service line: no stock limit. */
+  service?: boolean;
   product_id: string; name: string; unit_price: number; quantity: number; discount: number; tax_percent: number;
   stock_quantity: number; low_stock_threshold: number | null; nearest_expiry: string | null;
   /** Default price for this customer when added (retail or wholesale). */
@@ -404,6 +410,9 @@ async function loadPosProducts(): Promise<Product[]> {
   // The project column comes with the Projects SQL; before it everything is Pet Care Vet.
   // Bulk / Mixed products (no_stock) are made into mini packs, never sold here.
   const all = await withSchemaFallback(
+    "products.is_service",
+    () => loadPosProductsWith(",project,no_stock,loose_sale,category_id,is_service"),
+    () => withSchemaFallback(
     "products.loose_sale",
     () => withSchemaFallback(
       "products.category_id",
@@ -419,7 +428,7 @@ async function loadPosProducts(): Promise<Product[]> {
         () => loadPosProductsWith(""),
       ),
     ),
-  );
+  ));
   return all.filter((p) => !p.no_stock);
 }
 async function loadPosProductsWith(extra: string, ids?: string[]): Promise<Product[]> {
@@ -673,6 +682,7 @@ function POSPage() {
         nearest_expiry: null,
         min_price: p?.min_selling_price ?? null,
         loose: !!p?.loose_sale,
+        service: !!p?.is_service,
         // A held price that is not today's price is kept only for users allowed to change prices;
         // for others it is updated to today's price before saving.
         price_edited: p ? can("price_override") && Math.abs(Number(it.unit_price) - Number(p.selling_price)) > 0.004 : false,
@@ -783,30 +793,9 @@ function POSPage() {
   const isB2b = owners.find((o) => o.id === ownerId)?.customer_type === "b2b";
   const canEditPrice = isB2b && can("price_override");
   const isB2bRef = useRef(isB2b);
-  // Out-of-stock selling switch (Settings row 'pos_out_of_stock'; no row = allowed, as before).
-  const oosQ = useQuery({
-    queryKey: ["pos-out-of-stock"],
-    queryFn: async () => {
-      const { data, error } = await (supabase as any).from("app_settings").select("value").eq("key", "pos_out_of_stock").maybeSingle();
-      if (error) return true;
-      return data?.value?.allow !== false;
-    },
-    staleTime: 60_000,
-  });
-  const oosAllowed = oosQ.data ?? true;
+  // Out-of-stock selling is always off: only items in stock can be billed. Services have no stock limit.
+  const oosAllowed = false;
   const oosRef = useRef(oosAllowed);
-  oosRef.current = oosAllowed;
-  const [oosSaving, setOosSaving] = useState(false);
-  const toggleOos = async () => {
-    const next = !oosAllowed;
-    setOosSaving(true);
-    const { error } = await (supabase as any).from("app_settings")
-      .upsert({ key: "pos_out_of_stock", value: { allow: next }, updated_at: new Date().toISOString() }, { onConflict: "key" });
-    setOosSaving(false);
-    if (error) { toast.error(error.message); return; }
-    qc.setQueryData(["pos-out-of-stock"], next);
-    toast.success(next ? "Out-of-stock selling turned ON" : "Out-of-stock selling turned OFF — only items in stock can be billed");
-  };
   isB2bRef.current = isB2b;
   const priceFor = (p: Product, b2b: boolean) =>
     b2b && p.wholesale_price != null ? Number(p.wholesale_price) : Number(p.selling_price);
@@ -891,7 +880,7 @@ function POSPage() {
   const [dupHi, setDupHi] = useState(0);
   const openDupPick = (code: string, list: Product[]) => {
     // In-stock products first, so the usual choice is on top.
-    const sorted = [...list].sort((a, b) => Number(b.stock_quantity > 0) - Number(a.stock_quantity > 0));
+    const sorted = [...list].sort((a, b) => Number(!!b.is_service || b.stock_quantity > 0) - Number(!!a.is_service || a.stock_quantity > 0));
     setDupHi(0);
     setDupPick({ code, list: sorted });
   };
@@ -1014,7 +1003,7 @@ function POSPage() {
   // Same product again → its existing cart line grows (no duplicate lines).
   const addToCart = useCallback((p: Product, qty = 1) => {
     const stock = Number(p.stock_quantity);
-    if (!oosRef.current) {
+    if (!oosRef.current && !p.is_service) {
       const inCart = cartRef.current.find((l) => l.product_id === p.id)?.quantity ?? 0;
       if (inCart + qty > stock) {
         toast.error(stock - inCart > 0
@@ -1023,8 +1012,7 @@ function POSPage() {
         return;
       }
     }
-    warnStock(p);
-    if (stock <= 0) toast.warning(`${p.name}: stock 0 — selling anyway`);
+    if (!p.is_service) warnStock(p);
     setCart((c) => {
       const found = c.find((l) => l.product_id === p.id);
       if (found) {
@@ -1034,7 +1022,7 @@ function POSPage() {
       return [...c, {
         product_id: p.id, name: p.name, unit_price: price, list_price: price, min_price: p.min_selling_price ?? null,
         quantity: qty, discount: 0, tax_percent: Number(p.tax_percent),
-        stock_quantity: stock, loose: !!p.loose_sale,
+        stock_quantity: stock, loose: !!p.loose_sale, service: !!p.is_service,
         low_stock_threshold: p.low_stock_threshold,
         nearest_expiry: expiryRef.current[p.id] ?? null,
       }];
@@ -1172,7 +1160,7 @@ function POSPage() {
       if (l.product_id !== id) return l;
       // Loose products step by half (1 → 1.5 → 2).
       let next = round3(l.quantity + (l.loose ? delta / 2 : delta));
-      if (!oosRef.current && delta > 0 && next > l.stock_quantity) {
+      if (!oosRef.current && !l.service && delta > 0 && next > l.stock_quantity) {
         toast.error(`${l.name}: only ${Math.max(0, l.stock_quantity)} in stock`);
         next = l.quantity;
       }
@@ -1278,8 +1266,8 @@ function POSPage() {
       const zeroLine = cart.find((l) => !(l.quantity > 0));
       if (zeroLine) throw new Error(`Set a quantity for ${zeroLine.name} or remove it`);
       if (!oosAllowed) {
-        const over = cart.find((l) => l.quantity > l.stock_quantity);
-        if (over) throw new Error(`${over.name}: only ${Math.max(0, over.stock_quantity)} in stock. Out-of-stock selling is off — lower the quantity or turn it on.`);
+        const over = cart.find((l) => !l.service && l.quantity > l.stock_quantity);
+        if (over) throw new Error(`${over.name}: only ${Math.max(0, over.stock_quantity)} in stock — lower the quantity, or add the stock first (Purchase / Stock Count).`);
       }
       // Prices may have changed since POS was opened (Inventory, Purchases, another counter).
       // Re-read them; lines whose price was not typed by hand take today's price.
@@ -1669,8 +1657,8 @@ function POSPage() {
           {cart.map((l) => {
             const threshold = Number(l.low_stock_threshold ?? 0);
             const remaining = l.stock_quantity - l.quantity;
-            const over = remaining < 0;
-            const low = !over && threshold > 0 && remaining <= threshold;
+            const over = !l.service && remaining < 0;
+            const low = !l.service && !over && threshold > 0 && remaining <= threshold;
             const expDays = l.nearest_expiry ? Math.ceil((new Date(l.nearest_expiry).getTime() - Date.now()) / 86400000) : null;
             const nearExpiry = expDays !== null && expDays <= 30;
             return (
@@ -1747,7 +1735,9 @@ function POSPage() {
                   <span
                     className={`min-w-0 flex-1 truncate text-[11px] ${over ? "font-medium text-destructive" : low ? "text-amber-700" : nearExpiry ? "text-orange-700" : "text-muted-foreground"}`}
                   >
-                    {over
+                    {l.service
+                      ? "Service"
+                      : over
                       ? `Only ${Math.max(0, l.stock_quantity)} in stock`
                       : low
                         ? `${remaining} left after this`
@@ -2096,19 +2086,6 @@ function POSPage() {
               {q.trim() ? `${filtered.length} match${filtered.length === 1 ? "" : "es"}` : catId !== "all" ? `${filtered.length} product${filtered.length === 1 ? "" : "s"}` : filtered.length > 0 ? "Best sellers" : ""}
             </p>
             <div className="flex items-center gap-2">
-            {isAdmin ? (
-              <button type="button" onClick={() => void toggleOos()} disabled={oosSaving || oosQ.isLoading}
-                aria-pressed={!oosAllowed}
-                title={oosAllowed ? "Out-of-stock items can be billed. Click to block them." : "Only items in stock can be billed. Click to allow out-of-stock."}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium transition-colors ${oosAllowed ? "bg-card text-muted-foreground hover:text-foreground" : "border-destructive/40 bg-destructive/10 text-destructive"}`}>
-                <span className={`relative inline-flex h-3.5 w-6 rounded-full transition-colors ${oosAllowed ? "bg-emerald-500" : "bg-muted-foreground/40"}`}>
-                  <span className={`absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white transition-all ${oosAllowed ? "left-3" : "left-0.5"}`} />
-                </span>
-                Out of stock {oosAllowed ? "on" : "off"}
-              </button>
-            ) : !oosAllowed && (
-              <span className="rounded-lg border border-destructive/40 bg-destructive/10 px-2 py-1 text-xs font-medium text-destructive">Out of stock off</span>
-            )}
             <div className="inline-flex rounded-lg border bg-card p-0.5" role="group" aria-label="Product view">
               {(["grid", "list"] as const).map((v) => (
                 <button
@@ -2413,7 +2390,7 @@ function POSPage() {
           <div className="space-y-2">
             {dupPick?.list.map((p, i) => {
               const inCart = cart.find((l) => l.product_id === p.id)?.quantity ?? 0;
-              const out = Number(p.stock_quantity) <= 0;
+              const out = !p.is_service && Number(p.stock_quantity) <= 0;
               return (
                 <button
                   key={p.id}
@@ -2436,7 +2413,7 @@ function POSPage() {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{p.name.trim()}</span>
                     <span className={cn("block text-xs", out ? "text-destructive" : "text-muted-foreground")}>
-                      Stock {Number(p.stock_quantity)}{p.unit ? ` ${p.unit}` : ""}{p.sku ? `   SKU ${p.sku}` : ""}{inCart ? `   ${inCart} in cart` : ""}
+                      {p.is_service ? "Service" : `Stock ${Number(p.stock_quantity)}${p.unit ? ` ${p.unit}` : ""}`}{p.sku ? `   SKU ${p.sku}` : ""}{inCart ? `   ${inCart} in cart` : ""}
                     </span>
                   </span>
                   <span className="shrink-0 font-semibold tabular-nums">৳{Number(p.selling_price).toFixed(2)}</span>
@@ -2466,7 +2443,7 @@ function POSPage() {
                   <DialogTitle className="pr-6 leading-snug">{qtyFor.name.trim()}</DialogTitle>
                 </DialogHeader>
                 <p className="-mt-2 text-sm text-muted-foreground">
-                  ৳ {Number(qtyFor.selling_price).toFixed(2)} · Stock {Number(qtyFor.stock_quantity)}{qtyFor.unit ? ` ${qtyFor.unit}` : ""}
+                  ৳ {Number(qtyFor.selling_price).toFixed(2)} · {qtyFor.is_service ? "Service" : `Stock ${Number(qtyFor.stock_quantity)}${qtyFor.unit ? ` ${qtyFor.unit}` : ""}`}
                   {inCart > 0 ? ` · ${inCart} already in cart` : ""}
                 </p>
                 <div className="flex items-center justify-center gap-2 py-2">
@@ -2506,7 +2483,7 @@ function POSPage() {
                 {n > 0 && (
                   <p className="text-center text-sm text-muted-foreground">
                     Line total <span className="font-semibold text-foreground tabular-nums">৳ {(n * Number(qtyFor.selling_price)).toFixed(2)}</span>
-                    {Number(qtyFor.stock_quantity) < n + inCart ? <span className="text-destructive"> · more than stock</span> : null}
+                    {!qtyFor.is_service && Number(qtyFor.stock_quantity) < n + inCart ? <span className="text-destructive"> · more than stock</span> : null}
                   </p>
                 )}
                 <DialogFooter className="grid grid-cols-[auto_1fr] gap-2 sm:grid-cols-[auto_1fr]">

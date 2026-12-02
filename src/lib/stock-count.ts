@@ -66,7 +66,7 @@ export type VerifyRow = {
 
 type Prod = {
   id: string; name: string; unit: string | null; project: string | null; category_id: string | null;
-  selling_price: number; purchase_price: number | null; stock_quantity: number; is_active: boolean;
+  selling_price: number; purchase_price: number | null; stock_quantity: number; is_active: boolean; is_service?: boolean | null;
 };
 type Cat = { id: string; name: string; project: string; sort: number | null };
 
@@ -79,7 +79,7 @@ export async function buildVerification(month: string): Promise<{ rows: VerifyRo
 
   const [products, cats, session, purchases, sales, sret, pret, adjs] = await Promise.all([
     fetchAll<Prod>(() => db.from("products")
-      .select("id,name,unit,project,category_id,selling_price,purchase_price,stock_quantity,is_active").order("id")),
+      .select("id,name,unit,project,category_id,selling_price,purchase_price,stock_quantity,is_active,is_service").order("id")),
     db.from("product_categories").select("id,name,project,sort").then((r: any) => (r.data ?? []) as Cat[]),
     loadCountSession(month),
     // Everything from the month start to now: the stock today is walked back to the count / month end.
@@ -153,7 +153,7 @@ export async function buildVerification(month: string): Promise<{ rows: VerifyRo
     const c = countOf.get(p.id);
     if (!p.is_active && !c) continue;
     const cat = p.category_id ? catById.get(p.category_id) : undefined;
-    if (cat?.name === "Service") continue; // services are not stock
+    if (p.is_service || cat?.name === "Service") continue; // services are not stock
 
     const end = c ? c.first : (to < now ? to : now);
     const mv = moves.get(p.id) ?? [];

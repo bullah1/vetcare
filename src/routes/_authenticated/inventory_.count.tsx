@@ -28,7 +28,7 @@ export const Route = createFileRoute("/_authenticated/inventory_/count")({
 
 type P = {
   id: string; name: string; sku: string | null; unit: string | null; stock_quantity: number;
-  project: string | null; category_id: string | null; is_active: boolean;
+  project: string | null; category_id: string | null; is_active: boolean; is_service?: boolean | null;
 };
 
 const ALL = "all";
@@ -79,7 +79,7 @@ function StockCountPage() {
   const productsQ = useQuery({
     queryKey: ["stock-count-products"],
     queryFn: () => fetchAll<P>(() => (supabase as any).from("products")
-      .select("id,name,sku,unit,stock_quantity,project,category_id,is_active").eq("is_active", true).order("id")),
+      .select("id,name,sku,unit,stock_quantity,project,category_id,is_active,is_service").eq("is_active", true).order("id")),
   });
   const sessionQ = useQuery({
     queryKey: ["stock-count-session", month],
@@ -101,7 +101,7 @@ function StockCountPage() {
     const m = new Map<string, P[]>();
     for (const p of productsQ.data ?? []) {
       if (asProject(p.project) !== biz) continue;
-      if (p.category_id && serviceIds.has(p.category_id)) continue; // services are not stock
+      if (p.is_service || (p.category_id && serviceIds.has(p.category_id))) continue; // services are not stock
       const key = p.category_id && known.has(p.category_id) ? p.category_id : OTHER;
       (m.get(key) ?? m.set(key, []).get(key)!).push(p);
     }

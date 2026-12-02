@@ -124,7 +124,7 @@ function Dashboard() {
         fetchAll(() => supabase.from("sales").select("id,subtotal,total,paid,due,discount,status,created_at,owner_id,pet_owners(full_name,phone)").gte("created_at", rangeStartISO).lte("created_at", rangeEndISO).order("created_at", { ascending: false })).then(data => ({ data })),
         supabase.from("appointments").select("id", { count: "exact", head: true }).gte("scheduled_at", startOfToday.toISOString()).lt("scheduled_at", new Date(startOfToday.getTime() + 86400000).toISOString()),
         supabase.from("appointments").select("id,scheduled_at,reason,status,pets(name),pet_owners(full_name)").eq("status", "pending").order("scheduled_at", { ascending: true }).limit(10),
-        fetchAll(() => supabase.from("products").select("id,name,category,stock_quantity,low_stock_threshold,purchase_price,selling_price,is_active").order("id")).then(data => ({ data })),
+        fetchAll(() => supabase.from("products").select("id,name,category,stock_quantity,low_stock_threshold,purchase_price,selling_price,is_active,is_service").order("id")).then(data => ({ data })),
         fetchAll(() => supabase.from("sale_items").select("sale_id,product_id,name,quantity,returned_quantity,cost_price,line_total,products(purchase_price),sales!inner(created_at,owner_id,pet_owners(full_name),status)").gte("sales.created_at", rangeStartISO).lte("sales.created_at", rangeEndISO).order("id")).then(data => ({ data })),
         supabase.from("payments").select("id,amount,method,reference,received_at,sale_id,sales(invoice_no)").neq("method", "credit").gte("received_at", startOfToday.toISOString()).lte("received_at", rangeEndISO).order("received_at", { ascending: false }),
         fetchAll(() => supabase.from("sale_returns").select("id,sale_id,refund_amount,created_at,sales!sale_returns_sale_id_fkey(status),sale_return_items(quantity,sale_items(cost_price,products(purchase_price)))").gte("created_at", rangeStartISO).lte("created_at", rangeEndISO).order("created_at")).then(data => ({ data })),
@@ -241,7 +241,7 @@ function Dashboard() {
       const topDoctors = Object.values(docTally).sort((a, b) => b.count - a.count).slice(0, 5);
 
       // Alerts
-      const low = products.filter((p: any) => p.is_active && Number(p.stock_quantity) <= Number(p.low_stock_threshold));
+      const low = products.filter((p: any) => p.is_active && !p.is_service && Number(p.stock_quantity) <= Number(p.low_stock_threshold));
       const in30 = new Date(startOfToday); in30.setDate(in30.getDate() + 30);
       const nearExpiry = (batches.data ?? [])
         .filter((b: any) => b.expiry_date && new Date(b.expiry_date) <= in30)

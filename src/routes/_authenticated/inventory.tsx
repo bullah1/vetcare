@@ -119,6 +119,8 @@ export type Product = {
   no_stock?: boolean | null;
   /** Sold in parts at POS (0.5, 1.5 …). */
   loose_sale?: boolean | null;
+  /** Service (doctor fee, x-ray …): billed without stock, not part of stock lists. */
+  is_service?: boolean | null;
 };
 
 function ProductsTab() {
@@ -212,19 +214,20 @@ function ProductsTab() {
     const threshold = Number(p.low_stock_threshold);
     const matchesStock =
       stockFilter === "all" ||
+      (!!p.is_service ? false :
       (stockFilter === "low" && stock > 0 && stock <= threshold) ||
       (stockFilter === "out" && stock <= 0) ||
       (stockFilter === "in" && stock > threshold) ||
-      (stockFilter === "nocost" && !(Number(p.purchase_price) > 0));
+      (stockFilter === "nocost" && !(Number(p.purchase_price) > 0)));
     return matchesSearch && matchesCategory && matchesStock;
   });
 
-  const lowStockCount = products.filter((p) => inProject(p) && Number(p.stock_quantity) > 0 && Number(p.stock_quantity) <= Number(p.low_stock_threshold)).length;
-  const outCount = products.filter((p) => inProject(p) && Number(p.stock_quantity) <= 0).length;
+  const lowStockCount = products.filter((p) => inProject(p) && !p.is_service && Number(p.stock_quantity) > 0 && Number(p.stock_quantity) <= Number(p.low_stock_threshold)).length;
+  const outCount = products.filter((p) => inProject(p) && !p.is_service && Number(p.stock_quantity) <= 0).length;
 
   // Stock value: what the shelf cost (purchase price) and what it sells for.
-  const costValue = (p: Product) => Math.max(0, Number(p.stock_quantity) || 0) * (Number(p.purchase_price) || 0);
-  const saleValue = (p: Product) => Math.max(0, Number(p.stock_quantity) || 0) * (Number(p.selling_price) || 0);
+  const costValue = (p: Product) => p.is_service ? 0 : Math.max(0, Number(p.stock_quantity) || 0) * (Number(p.purchase_price) || 0);
+  const saleValue = (p: Product) => p.is_service ? 0 : Math.max(0, Number(p.stock_quantity) || 0) * (Number(p.selling_price) || 0);
   const [sortBy, setSortBy] = useState<"name" | "stock" | "value">("name");
   const [view, setView] = useState<"products" | "categories">("products");
   // "Name" lists products category by category (in category order), A→Z inside each.
@@ -376,7 +379,7 @@ function ProductsTab() {
             const keys = projectFilter === "all" ? PROJECTS.map((x) => x.key) : [projectFilter];
             const sheets = keys.map((k) => {
               const list = products
-                .filter((p) => p.is_active && (p.project ?? "pcv") === k && catName(p) !== "Service")
+                .filter((p) => p.is_active && !p.is_service && (p.project ?? "pcv") === k && catName(p) !== "Service")
                 .sort((a, b) => catRank(a) - catRank(b) || catName(a).localeCompare(catName(b)) || a.name.localeCompare(b.name));
               const secs = new Map<string, { name: string; purchase: number; sale: number; qty: number }[]>();
               for (const p of list) {
@@ -542,7 +545,7 @@ function ProductsTab() {
         {isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading…</p>}
         {!isLoading && filtered.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No products found.</p>}
         {sorted.map((p, i) => {
-          const low = Number(p.stock_quantity) <= Number(p.low_stock_threshold);
+          const low = !p.is_service && Number(p.stock_quantity) <= Number(p.low_stock_threshold);
           const heading = sortBy === "name" && (i === 0 || catName(sorted[i - 1]) !== catName(p) || (sorted[i - 1].project ?? "pcv") !== (p.project ?? "pcv"));
           return (
             <Fragment key={p.id}>
@@ -565,7 +568,7 @@ function ProductsTab() {
                     </span>
                   </span>
                   <span className={`shrink-0 text-right text-sm font-semibold tabular-nums ${low ? "text-destructive" : ""}`}>
-                    {Number(p.stock_quantity)}<span className="ml-0.5 text-[11px] font-normal text-muted-foreground">{p.unit ?? ""}</span>
+                    {p.is_service ? <span className="text-xs font-medium text-sky-700">Service</span> : <>{Number(p.stock_quantity)}<span className="ml-0.5 text-[11px] font-normal text-muted-foreground">{p.unit ?? ""}</span></>}
                   </span>
                 </button>
                 <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label={`Adjust stock of ${p.name}`} onClick={() => setAdjusting(p)}>
@@ -614,7 +617,7 @@ function ProductsTab() {
                 <TableRow><TableCell colSpan={8} className="text-center py-6 text-muted-foreground">No products yet.</TableCell></TableRow>
               )}
               {sorted.map((p, i) => {
-                const low = Number(p.stock_quantity) <= Number(p.low_stock_threshold);
+                const low = !p.is_service && Number(p.stock_quantity) <= Number(p.low_stock_threshold);
                 // Category heading row when the list is in category order.
                 const heading = sortBy === "name" && (i === 0 || catName(sorted[i - 1]) !== catName(p) || (sorted[i - 1].project ?? "pcv") !== (p.project ?? "pcv"));
                 return (
@@ -646,6 +649,7 @@ function ProductsTab() {
                         {!p.is_active && <Badge variant="secondary" className="ml-1">Inactive</Badge>}
                         {p.no_stock && <Badge variant="outline" className="ml-1 border-amber-300 bg-amber-50 text-amber-800">Bulk</Badge>}
                         {p.loose_sale && <Badge variant="outline" className="ml-1" title="Sold in parts at POS (0.5, 1.5 …)">Loose</Badge>}
+                        {p.is_service && <Badge variant="outline" className="ml-1 border-sky-300 bg-sky-50 text-sky-800" title="Billed without stock">Service</Badge>}
                       </div>
                     </TableCell>
                     <TableCell>
@@ -658,8 +662,8 @@ function ProductsTab() {
                     <TableCell className="font-mono text-[11px] text-muted-foreground">{p.barcode ?? "—"}</TableCell>
                     <TableCell className="text-right">৳ {Number(p.selling_price).toFixed(2)}</TableCell>
                     <TableCell className="text-right">
-                      <span className={low ? "text-destructive font-medium" : ""}>
-                        {Number(p.stock_quantity)} {p.unit ?? ""}
+                      <span className={low ? "text-destructive font-medium" : p.is_service ? "text-xs text-sky-700" : ""}>
+                        {p.is_service ? "Service" : `${Number(p.stock_quantity)} ${p.unit ?? ""}`}
                       </span>
                       {low && <AlertTriangle className="inline h-3.5 w-3.5 ml-1 text-destructive" />}
                     </TableCell>
@@ -733,7 +737,7 @@ function ProductsTab() {
       <StockSheetDialog
         open={sheetOpen}
         onOpenChange={setSheetOpen}
-        products={products.filter((p) => p.is_active && inProject(p))}
+        products={products.filter((p) => p.is_active && !p.is_service && inProject(p))}
         projectFilter={projectFilter}
         catName={catName}
         catRank={catRank}
@@ -992,6 +996,7 @@ function QuickAdjustDialog({ product, onOpenChange }: { product: Product | null;
 export function ProductDialog({ product, defaultProject = "pcv", hasNoStock = false, hasLoose = false, onDone }: { product: Product | null; defaultProject?: Project; hasNoStock?: boolean; hasLoose?: boolean; onDone: () => void }) {
   const [noStock, setNoStock] = useState<boolean>(!!product?.no_stock);
   const [looseSale, setLooseSale] = useState<boolean>(!!product?.loose_sale);
+  const [isService, setIsService] = useState<boolean>(!!product?.is_service);
   // Mini pack cost helper: what the bulk goods cost ÷ how many packs.
   const [packCost, setPackCost] = useState("");
   const [packCount, setPackCount] = useState("");
@@ -1064,6 +1069,7 @@ export function ProductDialog({ product, defaultProject = "pcv", hasNoStock = fa
       };
       if (hasNoStock) payload.no_stock = noStock;
       if (hasLoose) payload.loose_sale = looseSale;
+      payload.is_service = isService;
       if (hasCats) {
         // Every product needs a category of its own business (the server keeps them in step).
         if (!pickedCat) throw new Error("Choose a category");
@@ -1238,7 +1244,14 @@ export function ProductDialog({ product, defaultProject = "pcv", hasNoStock = fa
             )}
           </div>
         </div>
-        {hasLoose && !noStock && (
+        <label className={`flex items-start gap-2 rounded-md border p-3 text-sm sm:col-span-2 ${isService ? "border-sky-300 bg-sky-50/60 dark:bg-sky-950/10" : ""}`}>
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={isService} onChange={(e) => setIsService(e.target.checked)} />
+          <span>
+            <span className="font-medium">Service (no stock)</span>
+            <span className="block text-xs text-muted-foreground">Doctor fee, x-ray, delivery charge … Billed at POS without stock and left out of stock lists and counts. Everything else can be billed only while it is in stock.</span>
+          </span>
+        </label>
+        {hasLoose && !noStock && !isService && (
           <label className="flex items-start gap-2 rounded-md border p-3 text-sm sm:col-span-2">
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={looseSale} onChange={(e) => setLooseSale(e.target.checked)} />
             <span>
