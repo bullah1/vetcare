@@ -144,7 +144,12 @@ function PurchasesPage() {
       .select("*").eq("invoice_id", inv.id).order("created_at");
     if (error) { toast.error(error.message); return; }
     if ((data ?? []).some((r: any) => Number(r.returned_quantity) > 0)) { toast.error("This purchase has a return, so it cannot be edited."); return; }
+    // Products sold since this purchase: their lines are locked in the editor.
+    const { data: sold, error: soldErr } = await (supabase as any).rpc("purchase_sold_products", { _invoice_id: inv.id });
+    if (soldErr && !/purchase_sold_products|PGRST202|schema cache/i.test(`${soldErr.message} ${soldErr.code ?? ""}`)) { toast.error(soldErr.message); return; }
+    const locked = ((sold ?? []) as any[]).map((x) => (typeof x === "string" ? x : x?.purchase_sold_products ?? x?.product_id)).filter(Boolean) as string[];
     setEditPurchase({
+      locked,
       id: inv.id, invoice_no: inv.invoice_no, supplier_id: inv.supplier_id, supplier_invoice_no: inv.supplier_invoice_no,
       invoice_date: inv.invoice_date, discount: Number(inv.discount), vat: Number(inv.vat), freight: Number(inv.freight),
       notes: inv.notes, stock_only: !!inv.stock_only, paid: Number(inv.paid), pending_receipt: !!inv.pending_receipt,
@@ -372,9 +377,7 @@ function PurchasesPage() {
                             <Button size="icon" variant="ghost" title="Pay" onClick={() => setPayFor(inv)}><Wallet className="h-4 w-4" /></Button>
                           )}
                           {isAdmin && inv.status !== "returned" && inv.status !== "partially_returned" && (
-                            (inv.pending_receipt || enteredToday(inv))
-                              ? <Button size="icon" variant="ghost" title="Edit" aria-label={`Edit ${inv.invoice_no}`} onClick={() => void openEdit(inv)}><Pencil className="h-4 w-4" /></Button>
-                              : <span className="inline-flex h-10 w-10 items-center justify-center text-muted-foreground" title="Edit and delete only on the day it was entered — use Return" aria-label={`${inv.invoice_no} locked: entered on an earlier day`}><Lock className="h-3.5 w-3.5" /></span>
+                            <Button size="icon" variant="ghost" title="Edit (products sold since then stay locked)" aria-label={`Edit ${inv.invoice_no}`} onClick={() => void openEdit(inv)}><Pencil className="h-4 w-4" /></Button>
                           )}
                           <PurchaseLabelsButton invoiceId={inv.id} invoiceNo={inv.invoice_no} />
                           {inv.status !== "returned" && !inv.pending_receipt && (

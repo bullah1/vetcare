@@ -10,13 +10,17 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { flushSync } from "react-dom";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ChevronDown, ChevronRight, Keyboard, Plus, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Keyboard, Lock, Plus, Trash2, Upload } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PurchaseImportDialog, type ImportedLine } from "@/components/PurchaseImportDialog";
 import { PurchaseItemSearch, type SearchProduct } from "@/components/PurchaseItemSearch";
@@ -35,6 +39,8 @@ export type EditPurchase = {
   id: string; invoice_no: string; supplier_id: string | null; supplier_invoice_no: string | null; invoice_date: string;
   discount: number; vat: number; freight: number; notes: string | null; stock_only: boolean; paid: number;
   pending_receipt?: boolean | null;
+  /** Products sold since this purchase came in: their lines cannot be changed or removed. */
+  locked?: string[];
   items: { product_id: string; quantity: number; discount: number; line_total: number; batch_no: string | null; expiry_date: string | null; no_stock?: boolean; freight_fixed?: number | null }[];
 };
 
@@ -49,6 +55,8 @@ type Row = LineInput & {
   /** Courier typed for this line; "" = its share of the courier total by amount %. */
   freight: string;
   open?: boolean;
+  /** Sold since the purchase: kept exactly as it is. */
+  locked?: boolean;
 };
 
 /** Cost preview of a line: its courier share, landed unit cost and the new average. */
@@ -105,6 +113,7 @@ export function PurchaseEntryDialog({
       batch_no: it.batch_no ?? "", expiry_date: it.expiry_date ?? "",
       no_stock: !!it.no_stock || !!p?.no_stock,
       freight: it.freight_fixed != null ? fmtField(Number(it.freight_fixed), 2) : "",
+      locked: !!editing?.locked?.includes(it.product_id),
     };
   }));
 
@@ -255,7 +264,9 @@ export function PurchaseEntryDialog({
 
   // ---------- table ----------
   const updateRow = (key: string, fn: (r: Row) => Row) => setRows((prev) => prev.map((r) => (r.key === key ? fn(r) : r)));
-  const removeRow = (key: string) => setRows((prev) => prev.filter((r) => r.key !== key));
+  const removeRow = (key: string) => setRows((prev) => prev.filter((r) => r.key !== key || r.locked));
+  // Locked (sold) lines never change.
+  const updateRowSafe = (key: string, fn: (r: Row) => Row) => setRows((prev) => prev.map((r) => (r.key === key && !r.locked ? fn(r) : r)));
 
   const applyUpload = async (lines: ImportedLine[], created: number) => {
     if (created) await refreshProducts();
@@ -274,18 +285,23 @@ export function PurchaseEntryDialog({
   };
 
   // ---------- save ----------
+  /** Checks the form; throws a readable error. */
+  const validate = () => {
+    if (rows.length === 0) throw new Error("Add at least one product");
+    const bad = rows.find((r) => lineError(r));
+    if (bad) {
+      updateRow(bad.key, (r) => ({ ...r, open: true }));
+      throw new Error(`${productById.get(bad.product_id)?.name ?? "A line"}: ${lineError(bad)}`);
+    }
+    if ([discValue, vatValue, charges].some((v) => v.trim() !== "" && num(v) === null)) {
+      throw new Error("Discount, VAT and charges must be numbers of 0 or more");
+    }
+    if (courierError) throw new Error(courierError);
+  };
+
   const create = useMutation({
     mutationFn: async () => {
-      if (rows.length === 0) throw new Error("Add at least one product");
-      const bad = rows.find((r) => lineError(r));
-      if (bad) {
-        updateRow(bad.key, (r) => ({ ...r, open: true }));
-        throw new Error(`${productById.get(bad.product_id)?.name ?? "A line"}: ${lineError(bad)}`);
-      }
-      if ([discValue, vatValue, charges].some((v) => v.trim() !== "" && num(v) === null)) {
-        throw new Error("Discount, VAT and charges must be numbers of 0 or more");
-      }
-      if (courierError) throw new Error(courierError);
+      validate();
 
       const items = rows.map((r) => ({
         product_id: r.product_id,
@@ -353,12 +369,49 @@ export function PurchaseEntryDialog({
     onError: (e: any) => toast.error(e?.message ?? "Could not save the purchase"),
   });
 
+  // "Is everything right?" — shown before every save.
+  const [reviewOpen, setReviewOpen] = useState(false);
   const save = () => {
+    if (saving.current || create.isPending || reviewOpen) return;
+    try { validate(); } catch (e: any) { toast.error(e?.message ?? "Check the purchase"); return; }
+    setReviewOpen(true);
+  };
+  const confirmSave = () => {
     // One save at a time, even with a double-click or a held Ctrl+Enter.
     if (saving.current || create.isPending) return;
+    setReviewOpen(false);
     saving.current = true;
     create.mutate(undefined, { onSettled: () => { saving.current = false; } });
   };
+
+  // What the review shows: each line, stock change (edit) and warnings.
+  const review = useMemo(() => {
+    if (!reviewOpen) return null;
+    const oldQty = new Map<string, number>();
+    for (const it of editing?.items ?? []) if (!it.no_stock) oldQty.set(it.product_id, (oldQty.get(it.product_id) ?? 0) + Number(it.quantity));
+    const newQty = new Map<string, number>();
+    const lines = rows.map((r) => {
+      const p = productById.get(r.product_id);
+      const q = num(r.quantity) ?? 0;
+      if (!r.no_stock) newQty.set(r.product_id, (newQty.get(r.product_id) ?? 0) + q);
+      const c = costInfo.get(r.key);
+      const sell = Number(num(r.new_selling_price) ?? p?.selling_price ?? 0);
+      const warn: string[] = [];
+      if (c?.jump != null && Math.abs(c.jump) >= 20) warn.push(`cost ${c.jump > 0 ? "+" : ""}${Math.round(c.jump)}% vs last`);
+      if (c && sell > 0 && c.landed > sell) warn.push("cost above selling price");
+      if (p && !(sell > 0)) warn.push("no selling price");
+      const a = lineAmounts(r);
+      return { key: r.key, name: p?.name?.trim() ?? "Unknown product", unit: p?.unit ?? "", q, unitPrice: q > 0 ? a.final / q : 0, final: a.final, noStock: r.no_stock, locked: !!r.locked, warn };
+    });
+    const changes: { name: string; d: number }[] = [];
+    if (editing && !editing.pending_receipt) {
+      for (const id of new Set([...oldQty.keys(), ...newQty.keys()])) {
+        const d = (newQty.get(id) ?? 0) - (oldQty.get(id) ?? 0);
+        if (Math.abs(d) > 0.0005) changes.push({ name: productById.get(id)?.name?.trim() ?? "Product", d });
+      }
+    }
+    return { lines, changes, warnings: lines.filter((l) => l.warn.length).length };
+  }, [reviewOpen, rows, editing, productById, costInfo]);
 
   const requestClose = (v: boolean) => {
     if (v) return onOpenChange(true);
@@ -489,7 +542,7 @@ export function PurchaseEntryDialog({
                   const err = lineError(r);
                   return (
                     <RowView key={r.key} r={r} i={i} p={p} a={a} err={err} cost={costInfo.get(r.key)}
-                      onChange={(fn) => updateRow(r.key, fn)} onRemove={() => removeRow(r.key)} />
+                      onChange={(fn) => updateRowSafe(r.key, fn)} onRemove={() => removeRow(r.key)} />
                   );
                 })}
               </tbody>
@@ -544,6 +597,81 @@ export function PurchaseEntryDialog({
             </div>
           </div>
         </div>
+
+        <AlertDialog open={reviewOpen} onOpenChange={(v) => { if (!v) setReviewOpen(false); }}>
+          <AlertDialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+            <AlertDialogHeader>
+              <AlertDialogTitle>{editing ? `Save changes to ${editing.invoice_no}?` : "Save this purchase?"}</AlertDialogTitle>
+              <AlertDialogDescription>Check everything once — supplier, products, quantities and prices.</AlertDialogDescription>
+            </AlertDialogHeader>
+            {review && (
+              <div className="space-y-3 text-sm">
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-md border bg-muted/40 p-2.5 sm:grid-cols-3">
+                  <div><span className="block text-xs text-muted-foreground">Supplier</span><b>{suppliers.find((s) => s.id === supplierId)?.name ?? "— none —"}</b></div>
+                  <div><span className="block text-xs text-muted-foreground">Supplier invoice no.</span><b>{supplierInvoiceNo.trim() || "—"}</b></div>
+                  <div><span className="block text-xs text-muted-foreground">Date</span><b>{invoiceDate}</b></div>
+                </div>
+                <div className="overflow-x-auto rounded-md border">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/60 text-muted-foreground">
+                      <tr><th className="px-2 py-1.5 text-left font-medium">#</th><th className="px-2 py-1.5 text-left font-medium">Product</th>
+                        <th className="px-2 py-1.5 text-right font-medium">Qty</th><th className="px-2 py-1.5 text-right font-medium">Unit</th><th className="px-2 py-1.5 text-right font-medium">Amount</th></tr>
+                    </thead>
+                    <tbody>
+                      {review.lines.map((l, i) => (
+                        <tr key={l.key} className={cn("border-t", l.warn.length > 0 && "bg-amber-50 dark:bg-amber-950/20")}>
+                          <td className="px-2 py-1.5 tabular-nums text-muted-foreground">{i + 1}</td>
+                          <td className="px-2 py-1.5">
+                            <span className="font-medium">{l.name}</span>
+                            {l.noStock && <span className="ml-1 text-[10px] text-amber-700">(no stock)</span>}
+                            {l.locked && <span className="ml-1 text-[10px] text-muted-foreground">🔒 sold — unchanged</span>}
+                            {l.warn.length > 0 && <span className="block text-[11px] font-medium text-amber-700">⚠ {l.warn.join(" · ")}</span>}
+                          </td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{qtyFmt(l.q)} {l.unit}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{money(l.unitPrice)}</td>
+                          <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{money(l.final)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {editing && !editing.pending_receipt && (
+                  <div className="rounded-md border p-2.5">
+                    <p className="mb-1 text-xs font-medium text-muted-foreground">Stock change</p>
+                    {review.changes.length === 0
+                      ? <p className="text-xs text-muted-foreground">No stock changes — only prices / details.</p>
+                      : <ul className="space-y-0.5 text-xs">{review.changes.map((c) => (
+                          <li key={c.name} className="flex justify-between gap-2"><span>{c.name}</span>
+                            <b className={c.d < 0 ? "text-destructive" : "text-emerald-700"}>{c.d > 0 ? "+" : ""}{qtyFmt(c.d)}</b></li>))}</ul>}
+                  </div>
+                )}
+                <div className="space-y-1 rounded-md border p-2.5">
+                  <TotalLine label={`${review.lines.length} lines · ${qtyFmt(review.lines.reduce((t, l) => t + l.q, 0))} items`} value={money(totals.gross)} />
+                  {totals.itemDiscount + totals.overallDiscount > 0 && <TotalLine label="Discount" value={`− ${money(totals.itemDiscount + totals.overallDiscount)}`} muted />}
+                  {totals.vat > 0 && <TotalLine label="VAT / tax" value={money(totals.vat)} muted />}
+                  {totals.charges > 0 && <TotalLine label="Courier / charges" value={money(totals.charges)} muted />}
+                  <div className="flex items-baseline justify-between border-t pt-1.5"><span className="font-semibold">Purchase total</span><span className="text-xl font-bold tabular-nums">{money(totals.net)}</span></div>
+                  {editing && !editing.stock_only && (
+                    <>
+                      <TotalLine label="Paid" value={money(Number(editing.paid))} muted />
+                      <TotalLine label="Due to supplier" value={money(Math.max(totals.net - Number(editing.paid), 0))} danger={totals.net - Number(editing.paid) > 0} />
+                    </>
+                  )}
+                  {!editing && notYet && <p className="text-xs text-amber-700">Goods not received yet — no stock is added now.</p>}
+                </div>
+                {review.warnings > 0 && (
+                  <p className="flex items-start gap-1.5 rounded-md bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950/20">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {review.warnings} line{review.warnings === 1 ? "" : "s"} need a second look (marked ⚠ above).
+                  </p>
+                )}
+              </div>
+            )}
+            <AlertDialogFooter>
+              <AlertDialogCancel>Go back and check</AlertDialogCancel>
+              <AlertDialogAction onClick={(e) => { e.preventDefault(); confirmSave(); }}>Confirm &amp; save</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {quickSupplier && (
           <QuickSupplierDialog
@@ -650,14 +778,17 @@ function RowView({ r, i, p, a, err, cost, onChange, onRemove }: {
   const blurOnEnter = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && !(e.ctrlKey || e.metaKey)) { e.preventDefault(); (e.target as HTMLInputElement).blur(); }
   };
+  const lk = !!r.locked;
   return (
     <>
-      <tr className={cn("border-b align-middle", err && "bg-destructive/5")}>
+      <tr className={cn("border-b align-middle", err && "bg-destructive/5", lk && "bg-muted/50")}>
         <td className="py-1.5 pl-4 text-xs text-muted-foreground tabular-nums">{i + 1}</td>
         <td className="min-w-0 py-1.5 pr-2">
           <div className="flex min-w-0 items-center gap-2">
             <span className="truncate font-medium">{p?.name ?? "Unknown product"}</span>
-            <button type="button" onClick={() => onChange((x) => ({ ...x, no_stock: !x.no_stock }))}
+            {lk && <span className="inline-flex shrink-0 items-center gap-1 rounded-full border bg-background px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground" title="Some of it was sold after this purchase, so this line stays as it is. Use Return to send stock back.">
+              <Lock className="h-3 w-3" /> Sold since purchase</span>}
+            <button type="button" disabled={lk} onClick={() => onChange((x) => ({ ...x, no_stock: !x.no_stock }))}
               aria-pressed={r.no_stock}
               title={r.no_stock ? "Amount only — stock is not added. Click to add stock." : "Adds stock. Click for amount only (Bulk / Mixed)."}
               className={cn("shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold",
@@ -672,15 +803,15 @@ function RowView({ r, i, p, a, err, cost, onChange, onRemove }: {
           {cost && cost.landed > 0 && <CostLine cost={cost} p={p} noStock={r.no_stock} />}
         </td>
         <td className="py-1.5 text-xs text-muted-foreground">{p?.unit || "—"}</td>
-        <td className="py-1.5"><input className={cellInput} inputMode="decimal" value={r.quantity} aria-label="Quantity" onFocus={(e) => e.currentTarget.select()}
+        <td className="py-1.5"><input className={cellInput} inputMode="decimal" value={r.quantity} aria-label="Quantity" disabled={lk} onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => onChange((x) => ({ ...x, ...onQuantity(x, e.target.value) }))} onKeyDown={blurOnEnter} /></td>
-        <td className="py-1.5"><input className={cn(cellInput, r.source === "unit" && "font-semibold")} inputMode="decimal" value={r.unit_price} aria-label="Unit price" onFocus={(e) => e.currentTarget.select()}
+        <td className="py-1.5"><input className={cn(cellInput, r.source === "unit" && "font-semibold")} inputMode="decimal" value={r.unit_price} aria-label="Unit price" disabled={lk} onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => onChange((x) => ({ ...x, ...onUnitPrice(x, e.target.value) }))} onKeyDown={blurOnEnter} /></td>
-        <td className="py-1.5"><input className={cn(cellInput, r.source === "total" && "font-semibold")} inputMode="decimal" value={r.total} aria-label="Total amount" onFocus={(e) => e.currentTarget.select()}
+        <td className="py-1.5"><input className={cn(cellInput, r.source === "total" && "font-semibold")} inputMode="decimal" value={r.total} aria-label="Total amount" disabled={lk} onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => onChange((x) => ({ ...x, ...onTotal(x, e.target.value) }))} onKeyDown={blurOnEnter} /></td>
         <td className="py-1.5">
           <div className="flex items-center justify-end gap-1">
-            <input className={cn(cellInput, "w-20")} inputMode="decimal" value={r.disc_value} placeholder="0" aria-label="Item discount"
+            <input className={cn(cellInput, "w-20")} inputMode="decimal" value={r.disc_value} placeholder="0" aria-label="Item discount" disabled={lk}
               onChange={(e) => onChange((x) => ({ ...x, disc_value: e.target.value }))} onKeyDown={blurOnEnter} />
             <KindToggle kind={r.disc_kind} onKind={(k) => onChange((x) => ({ ...x, disc_kind: k }))} />
           </div>
@@ -688,7 +819,7 @@ function RowView({ r, i, p, a, err, cost, onChange, onRemove }: {
         </td>
         <td className="py-1.5">
           <input className={cn(cellInput, "w-20", r.freight.trim() !== "" ? "font-semibold" : "placeholder:text-muted-foreground/70")} inputMode="decimal"
-            value={r.freight} aria-label="Courier for this product" onFocus={(e) => e.currentTarget.select()}
+            value={r.freight} aria-label="Courier for this product" disabled={lk} onFocus={(e) => e.currentTarget.select()}
             placeholder={cost && cost.share > 0 ? qtyFmt(cost.share) : "0"}
             title={r.freight.trim() !== "" ? "Fixed courier for this product. Clear it to split by amount again." : "Auto share of the courier total. Type to set it for this product."}
             onChange={(e) => onChange((x) => ({ ...x, freight: e.target.value }))} onKeyDown={blurOnEnter} />
@@ -700,7 +831,7 @@ function RowView({ r, i, p, a, err, cost, onChange, onRemove }: {
               aria-expanded={!!r.open} className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
               {r.open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
             </button>
-            <button type="button" onClick={onRemove} title="Remove line" className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
+            <button type="button" onClick={onRemove} disabled={lk} title={lk ? "Sold since purchase — cannot remove" : "Remove line"} className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-30">
               <Trash2 className="h-4 w-4" />
             </button>
           </div>
