@@ -22,6 +22,8 @@ import { cn } from "@/lib/utils";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { defaultFilter } from "cmdk";
+import { isDigitSearch, phoneMatch } from "@/lib/phone-search";
 
 import { ReturnFlow } from "@/components/ReturnFlow";
 import { SalesHistory } from "@/components/SalesHistory";
@@ -125,8 +127,17 @@ function CustomerCombobox({
           picked.current = false;
         }}
       >
-        <Command>
-          <CommandInput placeholder="Name or phone, then Enter…" value={search} onValueChange={setSearch} />
+        <Command
+          // Digits only (e.g. the last 4 of a phone): phones ending with them first.
+          filter={(val, q, keywords) => {
+            if (val.startsWith("__add__")) return 1;
+            if (!isDigitSearch(q)) return defaultFilter ? defaultFilter(val, q, keywords) : (val.toLowerCase().includes(q.toLowerCase()) ? 1 : 0);
+            const phone = keywords?.[0] ?? "";
+            const m = phoneMatch(phone, q);
+            return m === 2 ? 1 : m === 1 ? 0.3 : 0;
+          }}
+        >
+          <CommandInput placeholder="Name, phone or last 4 digits, then Enter…" value={search} onValueChange={setSearch} />
           <CommandList>
             {!(parsed && onQuickAdd && !exists) && <CommandEmpty>No customer found.</CommandEmpty>}
             <CommandGroup>
@@ -138,6 +149,7 @@ function CustomerCombobox({
                 <CommandItem
                   key={o.id}
                   value={`${o.full_name} ${o.phone ?? ""}`}
+                  keywords={[o.phone ?? ""]}
                   onSelect={() => pick(o.id)}
                 >
                   <Check className={`h-4 w-4 ${value === o.id ? "opacity-100" : "opacity-0"}`} />
@@ -148,7 +160,7 @@ function CustomerCombobox({
                         {o.visitCount} visit{o.visitCount === 1 ? "" : "s"}
                       </span>
                     )}
-                    {o.phone && <span className="text-xs text-muted-foreground">{o.phone}</span>}
+                    {o.phone && <PhoneText phone={o.phone} q={search} />}
                   </div>
                 </CommandItem>
               ))}
@@ -2645,4 +2657,16 @@ function POSPage() {
       </Dialog>
     </div>
   );
+}
+
+/** Phone with the typed last digits in bold ("01712345<b>678</b>"). */
+function PhoneText({ phone, q }: { phone: string; q: string }) {
+  const d = q.replace(/\D/g, "");
+  if (isDigitSearch(q) && phoneMatch(phone, q) === 2) {
+    // Bold the matching tail, counting digits from the end of the written number.
+    let left = d.length, i = phone.length;
+    while (i > 0 && left > 0) { i--; if (/\d/.test(phone[i])) left--; }
+    return <span className="text-xs tabular-nums text-muted-foreground">{phone.slice(0, i)}<b className="text-foreground">{phone.slice(i)}</b></span>;
+  }
+  return <span className="text-xs text-muted-foreground">{phone}</span>;
 }

@@ -1,8 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ArrowLeft, CalendarClock, HandCoins, Mail, MapPin, Pencil, Phone, Repeat, RotateCcw, User, Wallet } from "lucide-react";
+import { ArrowLeft, CalendarClock, ChevronDown, ChevronRight, HandCoins, Mail, MapPin, Pencil, Phone, Repeat, RotateCcw, User, Wallet } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { DeliveryRiskBadge } from "@/lib/customer-risk";
 import { supabase } from "@/integrations/supabase/client";
@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CollectDueDialog } from "@/components/CollectDueDialog";
 import { CustomerTimeline } from "@/components/CustomerTimeline";
 import { CustomerLedger } from "@/components/CustomerLedger";
+import { CustomerProductsTab, ItemsSummary, ItemsTable, itemsBySale, useCustomerItems } from "@/components/CustomerProducts";
 import { CustomerEditDialog } from "@/components/CustomerEditDialog";
 import { CustomerPaymentDialog } from "@/components/CustomerPaymentDialog";
 import { fetchCustomerProfileStats } from "@/lib/customer-mix";
@@ -122,6 +123,10 @@ function CustomerDetailPage() {
 
   const owner = data?.owner;
   const sales = data?.sales ?? [];
+  // Items of every invoice: shown under each invoice and in the Products tab.
+  const itemsQ = useCustomerItems(id);
+  const bySale = useMemo(() => itemsBySale(itemsQ.data), [itemsQ.data]);
+  const [openSale, setOpenSale] = useState<string | null>(null);
 
   const totals = useMemo(() => {
     const active = sales.filter((s) => s.status !== "void");
@@ -292,7 +297,8 @@ function CustomerDetailPage() {
 
       <Tabs defaultValue="invoices">
         <TabsList>
-          <TabsTrigger value="invoices">Recent invoices</TabsTrigger>
+          <TabsTrigger value="invoices">Invoices</TabsTrigger>
+          <TabsTrigger value="products">Products</TabsTrigger>
           <TabsTrigger value="ledger">Ledger</TabsTrigger>
           <TabsTrigger value="timeline">History timeline</TabsTrigger>
         </TabsList>
@@ -307,14 +313,17 @@ function CustomerDetailPage() {
                 {/* Phones: compact list */}
                 <ul className="divide-y md:hidden">
                   {sales.slice(0, 50).map((s) => (
-                    <li key={s.id} className="flex items-center gap-3 px-3 py-2.5">
-                      <div className="min-w-0 flex-1">
+                    <li key={s.id} className="px-3 py-2.5">
+                    <div className="flex items-center gap-3">
+                      <button type="button" className="min-w-0 flex-1 text-left" aria-expanded={openSale === s.id}
+                        onClick={() => setOpenSale((v) => (v === s.id ? null : s.id))}>
                         <p className="truncate text-sm font-medium">
                           {s.invoice_no.replace(/^INV-\d{6}-/, "#")}
                           {s.status !== "completed" && <span className="ml-1.5 text-[11px] font-normal capitalize text-muted-foreground">{s.status === "void" ? "cancelled" : s.status.replace("_", " ")}</span>}
                         </p>
                         <p className="text-xs text-muted-foreground">{format(new Date(s.created_at), "dd MMM yyyy, hh:mm a")}</p>
-                      </div>
+                        <ItemsSummary items={bySale.get(s.id)} max={2} />
+                      </button>
                       <div className="shrink-0 text-right">
                         <p className="text-sm font-semibold tabular-nums">{fmt(Number(s.total))}</p>
                         {Number(s.due) > 0 && <p className="text-xs text-destructive tabular-nums">Due {fmt(Number(s.due))}</p>}
@@ -324,6 +333,10 @@ function CustomerDetailPage() {
                           <Wallet className="h-4 w-4" />
                         </Button>
                       )}
+                    </div>
+                    {openSale === s.id && bySale.get(s.id) && (
+                      <div className="mt-2 rounded-md bg-muted/40 p-2"><ItemsTable items={bySale.get(s.id)!} /></div>
+                    )}
                     </li>
                   ))}
                 </ul>
@@ -341,13 +354,16 @@ function CustomerDetailPage() {
                   </TableHeader>
                   <TableBody>
                     {sales.slice(0, 50).map((s) => (
-                      <TableRow key={s.id}>
-                        <TableCell>
-                          <div className="font-medium">
+                      <Fragment key={s.id}>
+                      <TableRow className="cursor-pointer" onClick={() => setOpenSale((v) => (v === s.id ? null : s.id))}>
+                        <TableCell className="max-w-[28rem]">
+                          <div className="flex items-center gap-1 font-medium">
+                            {openSale === s.id ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
                             {s.invoice_no}
                             {totals.hasSs && <span className="ml-1.5 text-[10px] font-normal text-muted-foreground">{projectLabel(s.project)}</span>}
                           </div>
                           <div className="text-xs text-muted-foreground">{format(new Date(s.created_at), "dd MMM yyyy, hh:mm a")}</div>
+                          <ItemsSummary items={bySale.get(s.id)} />
                         </TableCell>
                         <TableCell>
                           <Badge variant="secondary" className={s.status === "void" ? "line-through text-destructive" : ""}>
@@ -359,12 +375,20 @@ function CustomerDetailPage() {
                         <TableCell className="text-right tabular-nums text-destructive">{Number(s.due) > 0 ? fmt(Number(s.due)) : "—"}</TableCell>
                         <TableCell className="text-right">
                           {Number(s.due) > 0 && s.status !== "void" && (
-                            <Button size="sm" variant="outline" onClick={() => setDueSale(s)}>
+                            <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); setDueSale(s); }}>
                               <Wallet className="h-4 w-4" /> Collect
                             </Button>
                           )}
                         </TableCell>
                       </TableRow>
+                      {openSale === s.id && (
+                        <TableRow className="bg-muted/30 hover:bg-muted/30">
+                          <TableCell colSpan={6} className="py-2">
+                            {bySale.get(s.id) ? <ItemsTable items={bySale.get(s.id)!} /> : <p className="text-xs text-muted-foreground">{itemsQ.isLoading ? "Loading…" : "No items."}</p>}
+                          </TableCell>
+                        </TableRow>
+                      )}
+                      </Fragment>
                     ))}
                   </TableBody>
                 </Table>
@@ -373,6 +397,10 @@ function CustomerDetailPage() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="products" className="pt-3">
+          <CustomerProductsTab items={itemsQ.data} loading={itemsQ.isLoading} />
         </TabsContent>
 
         <TabsContent value="ledger" className="pt-3">

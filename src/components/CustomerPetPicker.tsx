@@ -47,6 +47,8 @@ export function searchOwners(owners: OwnerOption[], query: string, limit = 40): 
   for (const o of owners) {
     let score = -1;
     if (qDigits && o.phone && digits(o.phone).includes(qDigits)) score = 2000;
+    // Last digits of the phone (e.g. "5678") rank above everything else.
+    if (qDigits.length >= 3 && qDigits === q.replace(/[\s-]/g, "") && o.phone && digits(o.phone).endsWith(qDigits)) score = 3000;
     const nameHit = fuzzyMatch(o.full_name, q);
     if (nameHit && nameHit.score > score) score = nameHit.score;
     for (const p of o.pets ?? []) {
@@ -148,7 +150,14 @@ export function CustomerPicker({
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Name or phone…"
+                onKeyDown={(e) => {
+                  // Enter takes the top match (e.g. the only phone ending in the typed digits).
+                  if (e.key === "Enter" && query.trim() && results[0]) {
+                    e.preventDefault();
+                    onChange(results[0].id); setOpen(false); setQuery("");
+                  }
+                }}
+                placeholder="Name, phone or last 4 digits…"
                 className="h-8 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
               />
             </div>

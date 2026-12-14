@@ -1,3 +1,4 @@
+import { isDigitSearch, phoneMatch } from "@/lib/phone-search";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Users, Search, Cake, MessageCircle, Send } from "lucide-react";
@@ -82,7 +83,9 @@ function CrmPage() {
       const last = os.map(s => s.created_at).sort().at(-1);
       const petCount = petsByOwner.get(o.id) ?? 0;
       return { ...o, spend, due, last, visits: os.length, petCount };
-    }).filter(o => !q || o.full_name.toLowerCase().includes(q.toLowerCase()) || (o.phone || "").includes(q));
+    }).filter(o => !q || o.full_name.toLowerCase().includes(q.toLowerCase()) || (o.phone || "").includes(q) || phoneMatch(o.phone, q) > 0)
+      // Last digits of a phone: exact endings first.
+      .sort((a, b) => (isDigitSearch(q) ? phoneMatch(b.phone, q) - phoneMatch(a.phone, q) : 0));
   }, [owners, sales, pets, q]);
 
   // Customers who bought before, but not in the last LAPSED_DAYS (Dhaka calendar days).
