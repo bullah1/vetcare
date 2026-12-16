@@ -146,6 +146,18 @@ function SettingsPage() {
                   onChange={(e) => set("defaultTaxPercent", Number(e.target.value) || 0)}
                 />
               </div>
+              <div>
+                <Label>Charge for bKash / Nagad / card / bank (%)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={10}
+                  step="0.1"
+                  value={form.paymentChargePercent}
+                  onChange={(e) => set("paymentChargePercent", Math.max(0, Number(e.target.value) || 0))}
+                />
+                <p className="mt-1 text-xs text-muted-foreground">Added at POS to the part paid other than cash, rounded up to whole taka. 0 = off.</p>
+              </div>
               <Field label="Invoice prefix" value={form.invoicePrefix} onChange={(v) => set("invoicePrefix", v)} />
               <Field label="Receipt footer note" value={form.invoiceFooter} onChange={(v) => set("invoiceFooter", v)} />
               <Separator className="md:col-span-2" />

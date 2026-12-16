@@ -13,6 +13,8 @@ export type ClinicInfo = {
   labelName: string; // short name printed on 38×25mm barcode labels
   currency: string; // symbol used in printed docs
   defaultTaxPercent: number;
+  /** Added to a bill paid by bKash, Nagad, Rocket, card or bank (percent of that part). */
+  paymentChargePercent: number;
   invoicePrefix: string;
   invoiceFooter: string;
 };
@@ -28,6 +30,7 @@ export const DEFAULT_CLINIC: ClinicInfo = {
   labelName: "Pet Care Vet",
   currency: "৳",
   defaultTaxPercent: 0,
+  paymentChargePercent: 1.1,
   invoicePrefix: "INV",
   invoiceFooter: "Get well soon 🐾",
 };

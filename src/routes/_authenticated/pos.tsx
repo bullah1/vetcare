@@ -1,3 +1,4 @@
+import { getClinic, syncClinicFromServer } from "@/lib/clinic-settings";
 import { createFileRoute } from "@tanstack/react-router";
 import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -385,6 +386,8 @@ const niceCategory = (c: string) => { const t = c.replace(/_/g, " ").trim(); ret
 const METHODS = ["cash", "bkash", "nagad", "rocket", "card", "bank", "due"] as const;
 type PayMethod = Exclude<(typeof METHODS)[number], "due">;
 const PAY_METHODS = METHODS.filter((m): m is PayMethod => m !== "due");
+/** Paid this way, the bill gets the payment charge (Settings → Invoice). */
+const CHARGED_METHODS = new Set<string>(["bkash", "nagad", "rocket", "card", "bank"]);
 
 /** What the customer hands over, per method. Empty "Received" = the rest of the bill. */
 function tenderList(
@@ -488,6 +491,8 @@ function POSPage() {
   // Split payment: more methods on the same bill (e.g. part bKash, part cash).
   // The first method uses "Received"; these are the others.
   const [extraPays, setExtraPays] = useState<{ method: PayMethod; amount: number | "" }[]>([]);
+  // Admin can take the payment charge off one bill.
+  const [chargeWaived, setChargeWaived] = useState(false);
   // Store credit on the customer's account (from a product exchange or a return) pays first.
   const [useCredit, setUseCredit] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -1262,8 +1267,39 @@ function POSPage() {
   });
   useEffect(() => { setUseCredit(false); }, [ownerId]);
   const creditUse = useCredit && ownerId ? Math.round(Math.min(creditBalance, grandTotal) * 100) / 100 : 0;
-  // What is left to pay after store credit.
-  const payable = Math.round((grandTotal - creditUse) * 100) / 100;
+  // Left to pay after store credit, before the payment charge.
+  const basePayable = Math.round((grandTotal - creditUse) * 100) / 100;
+  // Payment charge: a percent of the part paid by bKash / Nagad / Rocket / card / bank, rounded up to whole taka.
+  const { data: chargePercent = 1.1 } = useQuery({
+    queryKey: ["payment-charge-percent"],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const c = await syncClinicFromServer().catch(() => getClinic());
+      const v = Number(c.paymentChargePercent);
+      return Number.isFinite(v) && v >= 0 ? v : 1.1;
+    },
+  });
+  const payCharge = useMemo(() => {
+    if (method === "due" || chargeWaived || !(chargePercent > 0) || basePayable <= 0) return { fee: 0, label: "", base: 0 };
+    const extrasAll = extraPays.reduce((t, e) => t + (Number(e.amount) || 0), 0);
+    const used = new Set<string>();
+    let base = 0;
+    for (const e of extraPays) if (CHARGED_METHODS.has(e.method) && Number(e.amount) > 0) { base += Number(e.amount); used.add(e.method); }
+    if (CHARGED_METHODS.has(method)) {
+      const left = Math.max(basePayable - extrasAll, 0);
+      const mainPart = paidAmount === "" ? left : Math.min(Number(paidAmount) || 0, left);
+      if (mainPart > 0) { base += mainPart; used.add(method); }
+    }
+    base = Math.min(base, basePayable);
+    if (base <= 0) return { fee: 0, label: "", base: 0 };
+    const fee = Math.ceil(base * chargePercent / 100 - 1e-9);
+    const names = [...used].map((m) => METHOD_LABELS[m as PayMethod] ?? m).join(" + ");
+    return { fee, label: `${names} charge ${chargePercent}%`, base };
+  }, [method, chargeWaived, chargePercent, basePayable, extraPays, paidAmount]);
+  // What is left to pay: after store credit, with the payment charge.
+  const payable = Math.round((basePayable + payCharge.fee) * 100) / 100;
+  // The whole bill including the payment charge.
+  const billGrand = Math.round((grandTotal + payCharge.fee) * 100) / 100;
   const resetDelivery = () => {
     setDelOn(false); setDelManId(""); setDelCharge(""); setDelAddress(""); setDelNote("");
     setDelAdding(false); setDelNewName(""); setDelNewPhone("");
@@ -1354,6 +1390,9 @@ function POSPage() {
       if (delOn && delChargeNum > 0) {
         items.push({ product_id: null, name: DELIVERY_LINE_NAME, quantity: 1, unit_price: delChargeNum, discount: 0, tax: 0 });
       }
+      if (payCharge.fee > 0) {
+        items.push({ product_id: null, name: payCharge.label, quantity: 1, unit_price: payCharge.fee, discount: 0, tax: 0 });
+      }
       // One payment per method (split payment = several).
       const payments = [
         ...(creditUse > 0.004 ? [{ method: "credit", amount: creditUse, reference: null }] : []),
@@ -1388,7 +1427,7 @@ function POSPage() {
         total: Number(rpc.total),
         paid: Number(rpc.paid),
         due: Number(rpc.due),
-        subtotal: totals.sub + (delOn ? delChargeNum : 0),
+        subtotal: totals.sub + (delOn ? delChargeNum : 0) + payCharge.fee,
         tax: totals.tax,
         discount: totals.discount,
         method: payments.length > 1 ? payments.map((p) => p.method).join(" + ") : payments[0]?.method ?? method,
@@ -1451,7 +1490,7 @@ function POSPage() {
       setReceipt(r);
       // Send the invoice to the customer's WhatsApp automatically (Cloud API).
       void sendWhatsApp(r, r.sale_id, { auto: true });
-      setCart([]); setDiscount(0); setPaidAmount(""); setExtraPays([]); setOwnerId(""); setResumedBill(null); setCartOpen(false); setUseCredit(false);
+      setCart([]); setDiscount(0); setPaidAmount(""); setExtraPays([]); setOwnerId(""); setResumedBill(null); setChargeWaived(false); setCartOpen(false); setUseCredit(false);
       qc.invalidateQueries({ queryKey: ["credit-balance"] });
       resetDelivery();
       // Stock of what was just sold is lowered here — no need to reload the whole product list.
@@ -1489,7 +1528,7 @@ function POSPage() {
   };
 
   const clearCart = () => {
-    setCart([]); setDiscount(0); setPaidAmount(""); setExtraPays([]); setOwnerId(""); setResumedBill(null);
+    setCart([]); setDiscount(0); setPaidAmount(""); setExtraPays([]); setOwnerId(""); setResumedBill(null); setChargeWaived(false);
   };
 
   const holdBill = useMutation({
@@ -1641,7 +1680,7 @@ function POSPage() {
     const paidNow = sp.billPaid;
     const dueNow = Math.max(0, payable - paidNow);
     const change = method !== "due" && (paidAmount !== "" || splitOn) ? sp.change : 0;
-    const billTotal = grandTotal;
+    const billTotal = billGrand;
     const delId = `del-on-${isDesk ? "d" : "m"}`;
     return (
     <div className="min-w-0 space-y-4">
@@ -1801,14 +1840,31 @@ function POSPage() {
             onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))}
           />
         </div>
+        {(delOn || payCharge.fee > 0) && (
+          <div className="flex justify-between text-muted-foreground"><span>Products</span><span className="tabular-nums">৳ {totals.total.toFixed(2)}</span></div>
+        )}
         {delOn && (
-          <>
-            <div className="flex justify-between text-muted-foreground"><span>Products</span><span className="tabular-nums">৳ {totals.total.toFixed(2)}</span></div>
-            <div className="flex justify-between text-sky-700"><span>Delivery</span><span className="tabular-nums">৳ {delChargeNum.toFixed(2)}</span></div>
-          </>
+          <div className="flex justify-between text-sky-700"><span>Delivery</span><span className="tabular-nums">৳ {delChargeNum.toFixed(2)}</span></div>
+        )}
+        {payCharge.fee > 0 && (
+          <div className="flex items-center justify-between gap-2 text-violet-700 dark:text-violet-300">
+            <span className="min-w-0 truncate" title={`${chargePercent}% of ৳${payCharge.base.toFixed(2)}, rounded up`}>{payCharge.label}</span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              {isAdmin && (
+                <button type="button" onClick={() => setChargeWaived(true)} className="rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted">No charge</button>
+              )}
+              <span className="tabular-nums">৳ {payCharge.fee.toFixed(2)}</span>
+            </span>
+          </div>
+        )}
+        {chargeWaived && CHARGED_METHODS.has(method) && (
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>Payment charge taken off</span>
+            <button type="button" onClick={() => setChargeWaived(false)} className="underline">Add back</button>
+          </div>
         )}
         <div className="flex items-baseline justify-between pt-1">
-          <span className="font-medium">{delOn ? "Total bill" : "Total"}</span>
+          <span className="font-medium">{delOn || payCharge.fee > 0 ? "Total bill" : "Total"}</span>
           <span className="text-2xl font-bold tabular-nums tracking-tight">৳ {billTotal.toFixed(2)}</span>
         </div>
       </div>
@@ -1987,8 +2043,8 @@ function POSPage() {
             : checkout.isPending
               ? "Saving…"
               : method === "due"
-                ? `Save COD bill ৳ ${grandTotal.toFixed(2)}`
-                : `Charge ৳ ${grandTotal.toFixed(2)}`}
+                ? `Save COD bill ৳ ${billGrand.toFixed(2)}`
+                : `Charge ৳ ${billGrand.toFixed(2)}`}
         </Button>
         <Button
           className="h-12"
@@ -2179,7 +2235,7 @@ function POSPage() {
           <Button className="h-12 w-full rounded-lg" size="lg" onClick={() => setCartOpen(true)}>
             <ShoppingCart className="h-4 w-4" />
             <span className="flex-1 text-left">{itemCount} item{itemCount !== 1 ? "s" : ""}</span>
-            <span className="tabular-nums font-semibold">৳ {grandTotal.toFixed(2)}</span>
+            <span className="tabular-nums font-semibold">৳ {billGrand.toFixed(2)}</span>
           </Button>
         </div>
       )}
