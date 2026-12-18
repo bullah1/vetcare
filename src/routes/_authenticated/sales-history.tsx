@@ -1,9 +1,9 @@
 import { MobileFilterBar } from "@/components/MobileFilterBar";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { History, Receipt, Printer, Search, RotateCcw, Pencil, Wallet, Ban, Truck, Bike, Lock, ArrowLeftRight, MoreHorizontal } from "lucide-react";
+import { History, Receipt, Printer, Search, RotateCcw, Pencil, Wallet, Ban, Truck, Bike, Lock, ArrowLeftRight, MoreHorizontal, ListChecks } from "lucide-react";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/PageHeader";
 import { supabase } from "@/integrations/supabase/client";
@@ -19,6 +19,7 @@ import { printInvoice, printThermal, type Receipt as PrintReceipt } from "@/lib/
 import { printCourierLabel, type CourierLabelData } from "@/lib/courier-label";
 import ThermalPrinterSettings from "@/components/ThermalPrinterSettings";
 import { SaleEditDialog, type EditableSale } from "@/components/SaleEditDialog";
+import { SaleItemsEditDialog, SaleEditHistory } from "@/components/SaleItemsEditDialog";
 import { CollectDueDialog } from "@/components/CollectDueDialog";
 import { ReturnFlow } from "@/components/ReturnFlow";
 import { ExchangeFlow, canExchange } from "@/components/ExchangeFlow";
@@ -139,7 +140,10 @@ function SalesHistoryPage() {
   const bizOn = !!hasBizQ.data && biz !== "all";
 
   const [detailId, setDetailId] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const [editId, setEditId] = useState<string | null>(null);
+  // Full edit: lines, prices, discount (stock and money corrected by the difference).
+  const [itemsEditId, setItemsEditId] = useState<string | null>(null);
   const [dueSaleId, setDueSaleId] = useState<string | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
   // Return / Exchange open from the row menu; one sheet each, outside the table.
@@ -448,6 +452,9 @@ function SalesHistoryPage() {
                 <DropdownMenuItem disabled><Lock className="h-4 w-4" /> Edit / cancel locked (drawer closed)</DropdownMenuItem>
               ) : (
                 <>
+                  {s.status === "completed" && (
+                    <DropdownMenuItem onSelect={() => setItemsEditId(s.id)}><ListChecks className="h-4 w-4" /> Edit items / prices</DropdownMenuItem>
+                  )}
                   <DropdownMenuItem onSelect={() => setEditId(s.id)}><Pencil className="h-4 w-4" /> Edit customer / note</DropdownMenuItem>
                   <DropdownMenuItem className="text-destructive focus:text-destructive"
                     onSelect={() => { setCancelId(s.id); setCancelReason(""); setCancelRequestId(crypto.randomUUID()); }}>
@@ -692,6 +699,19 @@ function SalesHistoryPage() {
           onOpenChange={(o) => { if (!o) { setExchangeInvoice(null); refetch(); } }} />
       )}
 
+      <SaleItemsEditDialog
+        saleId={itemsEditId}
+        open={!!itemsEditId}
+        onOpenChange={(o) => { if (!o) setItemsEditId(null); }}
+        onSaved={(id) => {
+          refetch();
+          queryClient.invalidateQueries({ queryKey: ["sale-detail-page", id] });
+          queryClient.invalidateQueries({ queryKey: ["sale-edits", id] });
+          queryClient.invalidateQueries({ queryKey: ["pos-products"] });
+          queryClient.invalidateQueries({ queryKey: ["products"] });
+        }}
+      />
+
       <Dialog open={!!detailId} onOpenChange={(o) => !o && setDetailId(null)}>
         <DialogContent className="max-w-lg print:max-w-full print:shadow-none">
           <DialogHeader>
@@ -718,6 +738,11 @@ function SalesHistoryPage() {
                     {detailDelivery ? `Delivery · ${DELIVERY_STATUS_LABEL[detailDelivery.status]}` : "Delivery"}
                   </Button>
                 )}
+                {isAdmin && detail && !isLocked(detail.created_at) && detail.status === "completed" && (
+                  <Button size="sm" variant="outline" onClick={() => setItemsEditId(detail.id)}>
+                    <ListChecks className="h-4 w-4" /> Edit items
+                  </Button>
+                )}
                 {isAdmin && detail && !isLocked(detail.created_at) && (
                   <Button size="sm" variant="outline" onClick={() => setEditId(detail.id)}>
                     <Pencil className="h-4 w-4" /> Edit
@@ -739,6 +764,8 @@ function SalesHistoryPage() {
                 <span>{format(new Date(detail.created_at), "dd MMM yyyy, hh:mm a")}</span>
                 <Badge variant="secondary" className={statusColor[detail.status] ?? ""}>{detail.status.replace("_", " ")}</Badge>
               </div>
+
+              <SaleEditHistory saleId={detail.id} />
 
               <div className="border rounded p-2 text-sm">
                 <div className="font-medium">{detail.owner?.full_name ?? "Walk-in customer"}</div>
