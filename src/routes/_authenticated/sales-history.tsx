@@ -418,7 +418,11 @@ function SalesHistoryPage() {
       return a + reversalAmount(r, sale, seen);
     }, 0);
     const validRev = valid.reduce((a, s) => a + grossOf(s), 0);
-    return { count: valid.length, rev, validRev, paid, due, refunds, net: rev - refunds, excludedCount: excluded.length, excludedTotal, byMethod };
+    // Cancelled (void) bills sit inside `rev` on their own day and their reversal sits in `refunds`.
+    // Show Invoice Sales as valid bills only; move the cancelled value into the Net Sales note.
+    const cancelledInRev = rev - validRev;
+    const refundsExCancel = refunds - cancelledInRev;
+    return { count: valid.length, rev, validRev, cancelledInRev, refundsExCancel, paid, due, refunds, net: rev - refunds, excludedCount: excluded.length, excludedTotal, byMethod };
   }, [sales, rangeReturns, reversalRows, rangePayments, from, to]);
 
 
@@ -485,9 +489,9 @@ function SalesHistoryPage() {
       />
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
-        <Card className="border-2 border-primary"><CardContent className="p-4"><div className="text-xs font-semibold text-primary">Net Sales</div><div className={`text-xl sm:text-2xl font-bold ${totals.net >= 0 ? "text-primary" : "text-destructive"}`}>{fmt(totals.net)}</div><div className="text-[11px] text-muted-foreground mt-1">Invoice sales − refund {fmt(totals.refunds)}</div></CardContent></Card>
+        <Card className="border-2 border-primary"><CardContent className="p-4"><div className="text-xs font-semibold text-primary">Net Sales</div><div className={`text-xl sm:text-2xl font-bold ${totals.net >= 0 ? "text-primary" : "text-destructive"}`}>{fmt(totals.net)}</div><div className="text-[11px] text-muted-foreground mt-1">Valid {fmt(totals.validRev)} − refund {fmt(totals.refundsExCancel)}</div></CardContent></Card>
         <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">Valid invoices</div><div className="text-xl sm:text-2xl font-semibold">{totals.count}</div>{totals.excludedCount > 0 && <div className="text-[11px] text-muted-foreground mt-1">+{totals.excludedCount} cancelled/refunded ({fmt(totals.excludedTotal)}) excluded</div>}</CardContent></Card>
-        <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">Invoice Sales</div><div className="text-xl sm:text-2xl font-semibold">{fmt(totals.rev)}</div><div className="text-[11px] text-muted-foreground mt-1">valid {fmt(totals.validRev)} = paid {fmt(totals.paid)} + due {fmt(totals.due)}</div></CardContent></Card>
+        <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">Invoice Sales (valid)</div><div className="text-xl sm:text-2xl font-semibold">{fmt(totals.validRev)}</div><div className="text-[11px] text-muted-foreground mt-1">valid {fmt(totals.validRev)} = paid {fmt(totals.paid)} + due {fmt(totals.due)}</div></CardContent></Card>
         <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">Paid</div><div className="text-xl sm:text-2xl font-semibold text-emerald-600">{fmt(totals.paid)}</div></CardContent></Card>
         <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">Due</div><div className={`text-xl sm:text-2xl font-semibold ${totals.due > 0 ? "text-destructive" : ""}`}>{fmt(totals.due)}</div></CardContent></Card>
       </div>
