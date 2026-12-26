@@ -50,7 +50,7 @@ export function BusinessTodayStrip() {
               {c.label}
             </div>
             <div className="text-2xl font-bold tabular-nums tracking-tight">{money(c.d.sales.netSales)}</div>
-            <div className="text-xs text-muted-foreground">sales today · {c.d.sales.count} bill{c.d.sales.count === 1 ? "" : "s"}</div>
+            <div className="text-xs text-muted-foreground">net sales today (after returns) · {c.d.sales.count} bill{c.d.sales.count === 1 ? "" : "s"}</div>
             <div className="mt-3 grid grid-cols-3 gap-2 border-t pt-2 text-xs">
               <div><div className="text-muted-foreground">Month</div><div className="font-semibold tabular-nums">{money(c.mo.sales.netSales)}</div></div>
               <div><div className="text-muted-foreground">Profit</div><div className={`font-semibold tabular-nums ${c.mo.netProfit < 0 ? "text-destructive" : "text-emerald-700"}`}>{money(c.mo.netProfit)}</div></div>

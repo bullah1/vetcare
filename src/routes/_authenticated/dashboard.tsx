@@ -1,5 +1,6 @@
 import { computePeriod, isPurchaseExpense, loadPeriod } from "@/lib/business-report";
 import { BusinessTodayStrip } from "@/components/BusinessTodayStrip";
+import { DailyReconciliation } from "@/components/DailyReconciliation";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
@@ -427,6 +428,8 @@ function Dashboard() {
       </header>
 
       <BusinessTodayStrip />
+
+      <DailyReconciliation />
 
       {/* Today hero + attention */}
       <div className="grid min-w-0 gap-4 sm:gap-5 xl:grid-cols-12">
