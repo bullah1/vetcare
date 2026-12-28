@@ -371,7 +371,7 @@ function PurchasesPage() {
                         <div className="flex justify-end gap-1">
                           <Button size="icon" variant="ghost" title="View" onClick={() => setViewId(inv.id)}><Eye className="h-4 w-4" /></Button>
                           {inv.pending_receipt && (
-                            <Button size="sm" variant="outline" onClick={() => setReceiveFor(inv)}>Stock received</Button>
+                            <Button size="sm" variant="outline" onClick={() => setReceiveFor(inv)}>Receive goods</Button>
                           )}
                           {Number(inv.due) > 0 && (
                             <Button size="icon" variant="ghost" title="Pay" onClick={() => setPayFor(inv)}><Wallet className="h-4 w-4" /></Button>
@@ -756,14 +756,33 @@ function Info({ label, value }: { label: string; value: any }) {
 }
 
 /* ---------------- Stock received ---------------- */
-/** Goods arrived: adds the stock of a pending purchase and records who received it. */
+/** Goods arrived: adds stock for the units received now, line by line. Partial deliveries are kept as pending. */
 function ReceiveDialog({ invoice, onClose, onDone }: { invoice: Invoice; onClose: () => void; onDone: () => void }) {
   const [name, setName] = useState("");
+  const [qtyMap, setQtyMap] = useState<Record<string, string>>({});
+  const { data: items = [], isLoading } = useQuery({
+    queryKey: ["purchase_invoice_items", invoice.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("purchase_invoice_items").select("*").eq("invoice_id", invoice.id).order("created_at");
+      if (error) throw error;
+      return (data ?? []) as any[];
+    },
+  });
+  const remainingOf = (it: any) => Math.max(0, Number(it.quantity) - Number(it.received_qty ?? 0));
+  const openItems = items.filter((it) => it.product_id && remainingOf(it) > 0);
+  const entries = openItems
+    .map((it) => ({ item_id: it.id as string, qty: Number(qtyMap[it.id] || 0) }))
+    .filter((x) => x.qty > 0);
+  const invalid = openItems.some((it) => {
+    const q = Number(qtyMap[it.id] || 0);
+    return !Number.isInteger(q) || q < 0 || q > remainingOf(it);
+  });
   const receive = useMutation({
     mutationFn: async () => {
-      const { data, error } = await supabase.rpc("receive_purchase_invoice" as any, {
+      const { data, error } = await supabase.rpc("receive_purchase_lines" as any, {
         _invoice_id: invoice.id,
         _received_by_name: name.trim(),
+        _lines: entries,
       });
       if (error) throw error;
       return data as any;
@@ -773,25 +792,65 @@ function ReceiveDialog({ invoice, onClose, onDone }: { invoice: Invoice; onClose
       onDone();
       onClose();
     },
-    onError: (e: any) => toast.error(e?.message ?? "Could not mark as received"),
+    onError: (e: any) => toast.error(e?.message ?? "Could not record receipt"),
   });
   return (
     <Dialog open onOpenChange={(o) => { if (!o && !receive.isPending) onClose(); }}>
-      <DialogContent className="max-w-md">
-        <DialogHeader><DialogTitle>Stock received — {invoice.invoice_no}</DialogTitle></DialogHeader>
+      <DialogContent className="max-w-lg">
+        <DialogHeader><DialogTitle>Goods received — {invoice.invoice_no}</DialogTitle></DialogHeader>
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            Pressing Receive adds all products of this purchase to stock now. This cannot be undone here; use Return to take stock back.
+            Enter how many units arrived now. Lines with units still to come stay pending. Stock is added for the units entered.
           </p>
+          {isLoading ? (
+            <p className="text-sm text-muted-foreground">Loading lines...</p>
+          ) : openItems.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Every line of this purchase is already received.</p>
+          ) : (
+            <div className="space-y-2">
+              {openItems.map((it) => {
+                const remaining = remainingOf(it);
+                return (
+                  <div key={it.id} className="grid grid-cols-[1fr_auto] items-center gap-2 rounded-md border p-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium">{it.name ?? "Product"}</div>
+                      <div className="text-xs text-muted-foreground">
+                        Ordered {Number(it.quantity)} · received {Number(it.received_qty ?? 0)} · remaining {remaining}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={remaining}
+                        step={1}
+                        className="w-24 text-right"
+                        aria-label={`Units arrived now for ${it.name ?? "product"}`}
+                        placeholder="0"
+                        value={qtyMap[it.id] ?? ""}
+                        onChange={(e) => setQtyMap((m) => ({ ...m, [it.id]: e.target.value }))}
+                      />
+                      <Button type="button" size="sm" variant="outline" onClick={() => setQtyMap((m) => ({ ...m, [it.id]: String(remaining) }))}>
+                        All remaining
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <div className="space-y-1">
             <Label htmlFor="received-by">Received by (name)</Label>
-            <Input id="received-by" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Rahim" autoFocus />
+            <Input id="received-by" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Rahim" />
           </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={receive.isPending}>Cancel</Button>
-          <Button onClick={() => receive.mutate()} disabled={receive.isPending || !name.trim()}>
-            {receive.isPending ? "Saving..." : "Receive stock"}
+          <Button
+            onClick={() => receive.mutate()}
+            disabled={receive.isPending || !name.trim() || entries.length === 0 || invalid}
+          >
+            {receive.isPending ? "Saving..." : `Receive ${entries.reduce((s, e) => s + e.qty, 0)} unit(s)`}
           </Button>
         </DialogFooter>
       </DialogContent>
