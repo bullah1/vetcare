@@ -7,12 +7,17 @@ import { supabase } from "@/integrations/supabase/client";
  * becomes a real sale (which may then be Paid or Due).
  */
 export type HeldBillItem = {
-  product_id: string;
+  /** Null for non-product lines (delivery charge) and unmatched online items. */
+  product_id: string | null;
   name: string;
   unit_price: number;
   quantity: number;
   discount: number;
   tax_percent: number;
+  /** Website key/slug for online orders. */
+  external_key?: string;
+  /** True when an online item could not be matched to a POS product. */
+  unmapped?: boolean;
 };
 
 export type HeldBill = {
@@ -33,6 +38,11 @@ export type HeldBill = {
   updated_at: string;
   /** "pcv" (default) or "ss" — the project the bill will be made for. */
   project?: string | null;
+  /** Online orders: where the order came from (e.g. "dibedex.com") + its id there. */
+  source?: string | null;
+  external_ref?: string | null;
+  delivery_charge?: number | null;
+  delivery_address?: string | null;
 };
 
 /** Channels a pending bill can come from. */
