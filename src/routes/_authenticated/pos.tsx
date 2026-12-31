@@ -689,10 +689,18 @@ function POSPage() {
 
   // Put a held bill into the cart (from the Held popup or the Pending Bills page).
   const loadHeldBill = useCallback((bill: HeldBill) => {
-    const lines: CartLine[] = (bill.items ?? []).map((it) => {
+    // Online orders: items that could not be matched to a POS product are NOT
+    // put in the cart (selling them would bypass stock) — staff add the
+    // correct product manually. The delivery-charge line rides as a service
+    // line, exactly like the delivery line added at checkout.
+    const unmapped = (bill.items ?? []).filter((it) => it.unmapped || (!it.product_id && it.name !== DELIVERY_LINE_NAME));
+    const lines: CartLine[] = (bill.items ?? [])
+      .filter((it) => !unmapped.includes(it))
+      .map((it) => {
       const p = allProducts.find((pr) => pr.id === it.product_id);
+      const isDeliveryLine = !it.product_id && it.name === DELIVERY_LINE_NAME;
       return {
-        product_id: it.product_id,
+        product_id: it.product_id ?? "",
         name: it.name,
         unit_price: Number(it.unit_price),
         quantity: Number(it.quantity),
@@ -703,13 +711,18 @@ function POSPage() {
         nearest_expiry: null,
         min_price: p?.min_selling_price ?? null,
         loose: !!p?.loose_sale,
-        service: !!p?.is_service,
+        service: !!p?.is_service || isDeliveryLine,
         // A held price that is not today's price is kept only for users allowed to change prices;
         // for others it is updated to today's price before saving.
         price_edited: p ? can("price_override") && Math.abs(Number(it.unit_price) - Number(p.selling_price)) > 0.004 : false,
       };
-    });
-    if (lines.length === 0) return false;
+      });
+    if (lines.length === 0 && unmapped.length === 0) return false;
+    if (unmapped.length > 0) {
+      toast.warning(
+        `⚠ Not matched to a POS product: ${unmapped.map((it) => it.name.replace(/^⚠\s*/, "")).join(", ")} — add the correct product manually before charging.`,
+      );
+    }
     setCart(lines);
     setDiscount(Number(bill.discount) || 0);
     setOwnerId(bill.owner_id ?? "");
@@ -1385,7 +1398,7 @@ function POSPage() {
       const items = cart.map((l) => {
         const lineSub = l.unit_price * l.quantity - l.discount;
         const lineTax = lineSub * (l.tax_percent / 100);
-        return { product_id: l.product_id as string | null, name: l.name, quantity: l.quantity, unit_price: l.unit_price, discount: l.discount, tax: lineTax };
+        return { product_id: l.product_id || null, name: l.name, quantity: l.quantity, unit_price: l.unit_price, discount: l.discount, tax: lineTax };
       });
       if (delOn && delChargeNum > 0) {
         items.push({ product_id: null, name: DELIVERY_LINE_NAME, quantity: 1, unit_price: delChargeNum, discount: 0, tax: 0 });
@@ -1512,7 +1525,7 @@ function POSPage() {
         customer_name: ownerObj?.full_name ?? null,
         customer_phone: ownerObj?.phone ?? null,
         items: cart.map((l) => ({
-          product_id: l.product_id,
+          product_id: l.product_id || null,
           name: l.name,
           unit_price: l.unit_price,
           quantity: l.quantity,
